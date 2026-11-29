@@ -27,6 +27,11 @@ export class NetworkAdminController {
   marketTree(@Param('id') id: string) {
     return this.network.marketTree(parseRouteId(id));
   }
+
+  @Get(':id/market-subtree')
+  marketSubtree(@Param('id') id: string, @Query('depth') depth?: string) {
+    return this.network.marketSubtree(parseRouteId(id), parseDepth(depth));
+  }
 }
 
 function parseDepth(raw: string | undefined): number {

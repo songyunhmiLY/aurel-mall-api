@@ -48,6 +48,21 @@ export interface MarketTreeView {
   markets: MarketBranchView[];
 }
 
+export interface MarketSubtreeItem extends PersonView {
+  parentUserId: bigint | null;
+  slot: number | null;
+  childCount: number;
+  /** 相对查询用户的层数（查询用户自身为 0）。 */
+  depth: number;
+  placedAt: Date;
+}
+
+export interface MarketSubtreeView {
+  depth: number;
+  seated: boolean;
+  items: MarketSubtreeItem[];
+}
+
 /**
  * 管理端查看邀请关系和市场树。会员端创业团队接口不使用这些字段名。
  */
@@ -197,6 +212,34 @@ export class NetworkAdminService {
       parent: seat.parentUserId ? person(byId.get(seat.parentUserId.toString())) : null,
       markets,
     };
+  }
+
+  async marketSubtree(userId: bigint, depth: number): Promise<MarketSubtreeView> {
+    if (!Number.isInteger(depth) || depth < 1 || depth > MAX_DEPTH) {
+      throw new BadRequestException('层数不正确');
+    }
+    await this.requireUser(userId);
+    const users = await this.prisma.user.findMany();
+    const byId = new Map(users.map((row) => [row.id.toString(), row]));
+    const seat = await this.prisma.marketTreeNode.findUnique({ where: { userId } });
+    if (!seat) {
+      return { depth, seated: false, items: [] };
+    }
+    const rows = await this.prisma.marketTreeNode.findMany();
+    const prefix = seat.path;
+    const items: MarketSubtreeItem[] = rows
+      .filter((row) => row.path.startsWith(prefix) && row.depth - seat.depth <= depth)
+      .sort((left, right) => left.depth - right.depth || compareId(left.userId, right.userId))
+      .map((row) => ({
+        ...person(byId.get(row.userId.toString())),
+        userId: row.userId,
+        parentUserId: row.parentUserId,
+        slot: row.slot,
+        childCount: row.childCount,
+        depth: row.depth - seat.depth,
+        placedAt: row.placedAt,
+      }));
+    return { depth, seated: true, items };
   }
 
   private async requireUser(userId: bigint): Promise<User> {
