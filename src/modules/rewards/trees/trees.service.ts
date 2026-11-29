@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import type { MarketTreeNode, Prisma } from '@prisma/client';
 import { isUniqueConflict, uniqueConflictTargets } from '../../../common/prisma/prisma-errors';
@@ -43,6 +43,94 @@ export class TreesService {
     const inviter = await this.requireInviterSeat(tx, userId);
     await this.placeUnder(tx, userId, inviter, now);
     await this.assertUnderInviter(tx, userId, inviter.userId);
+  }
+
+  /**
+   * 管理员手动入座：把还没入座的用户放到指定上级节点下（允许免报单入座）。
+   * 「指定上级必须在邀请上级的市场子树内」由调用方（TreesAdminService）校验，这里只负责落座本身。
+   * 槽位沿用 1、2、3 顺序尝试，唯一索引兜底并发。
+   */
+  async seatAt(
+    tx: Tx,
+    userId: bigint,
+    parentUserId: bigint,
+    now: Date,
+  ): Promise<{ node: MarketTreeNode; slot: number }> {
+    const existing = await tx.marketTreeNode.findUnique({ where: { userId } });
+    if (existing) {
+      throw new BadRequestException('该会员已入座');
+    }
+    const parent = await tx.marketTreeNode.findUnique({ where: { userId: parentUserId } });
+    if (!parent) {
+      throw new BadRequestException('目标上级不存在');
+    }
+    const siblings = await tx.marketTreeNode.findMany({
+      where: { parentUserId },
+      select: { slot: true },
+    });
+    const used = new Set(siblings.map((row) => row.slot));
+    const path = `${parent.path}${userId.toString()}/`;
+    if (path.length > MARKET_TREE_MAX_PATH_LENGTH) {
+      throw new BadRequestException('目标层级过深，无法入座');
+    }
+    let placed: MarketTreeNode | null = null;
+    let chosenSlot = 0;
+    for (const slot of MARKET_TREE_SLOTS) {
+      if (used.has(slot)) {
+        continue;
+      }
+      try {
+        placed = await tx.marketTreeNode.create({
+          data: {
+            userId,
+            parentUserId,
+            slot,
+            childCount: 0,
+            depth: parent.depth + 1,
+            path,
+            placedAt: now,
+          },
+        });
+        chosenSlot = slot;
+        break;
+      } catch (error) {
+        if (!isUniqueConflict(error)) {
+          throw error;
+        }
+        if (isUserSeatConflict(error)) {
+          throw new BadRequestException('该会员已入座');
+        }
+        // 槽位被并发抢走，试下一个。
+        continue;
+      }
+    }
+    if (!placed) {
+      throw new ConflictException('目标市场已满，请先腾出空位');
+    }
+    await tx.marketTreeNode.update({
+      where: { userId: parentUserId },
+      data: { childCount: { increment: 1 } },
+    });
+    await this.refreshOpenSlots(tx, parent);
+    await tx.marketTreeOpenSlot.createMany({
+      data: MARKET_TREE_SLOTS.map((slot) => ({
+        parentUserId: userId,
+        slot,
+        parentDepth: parent.depth + 1,
+        parentPath: path,
+        openCount: MARKET_TREE_SLOTS.length,
+      })),
+    });
+    await this.ensureSeated(tx, userId, now);
+    return { node: placed, slot: chosenSlot };
+  }
+
+  /** 重建某个上级的空闲槽位行。移动/摘除后对受影响的每个上级调用一次。 */
+  async refreshOpenSlotsFor(tx: Tx, parentUserId: bigint): Promise<void> {
+    const parent = await tx.marketTreeNode.findUnique({ where: { userId: parentUserId } });
+    if (parent) {
+      await this.refreshOpenSlots(tx, parent);
+    }
   }
 
   /**

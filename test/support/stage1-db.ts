@@ -398,9 +398,11 @@ export class Stage1Db {
   readonly filingSettlement = new MemoryTable([['triggerSequence'], ['beneficiaryFilingId']]);
   readonly marketThresholdRevision = new MemoryTable([['effectiveMonth']]);
   readonly position = new MemoryTable([['code']]);
+  readonly userPosition = new MemoryTable([]);
   readonly positionDividendPeriod = new MemoryTable([['performanceMonth']]);
   readonly positionDividendExclusion = new MemoryTable([['periodId', 'userId']]);
   readonly positionDividendRecord = new MemoryTable([['periodId', 'userId', 'positionCode']]);
+  readonly marketTreeOperation = new MemoryTable([]);
   readonly redPacketDailyAccrual = new MemoryTable([['bizDate']]);
   readonly redPacketPoolOverride = new MemoryTable([['bizDate']]);
   readonly redPacketSignup = new MemoryTable([['userId', 'bizDate']]);
@@ -567,9 +569,11 @@ export class Stage1Db {
       this.filingSettlement,
       this.marketThresholdRevision,
       this.position,
+      this.userPosition,
       this.positionDividendPeriod,
       this.positionDividendExclusion,
       this.positionDividendRecord,
+      this.marketTreeOperation,
       this.redPacketDailyAccrual,
       this.redPacketPoolOverride,
       this.redPacketSignup,

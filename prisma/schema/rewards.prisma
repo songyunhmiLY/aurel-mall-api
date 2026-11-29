@@ -53,6 +53,25 @@ model MarketTreeOpenSlot {
   @@map("market_tree_open_slots")
 }
 
+/// 市场树管理操作审计。移动、摘除、手动入座各记一行。
+/// snapshot 保存操作前每个受影响节点的 parent/slot/depth/path，用于追溯与人工恢复。
+/// 摘除与移动共用同一套落库逻辑，只是 op_type 不同：摘除同样是把整棵子树移到新上级，不删任何数据。
+model MarketTreeOperation {
+  id              BigInt   @id @default(autoincrement())
+  /// move / remove / seat
+  opType          String   @map("op_type") @db.VarChar(32)
+  operatorAdminId BigInt   @map("operator_admin_id")
+  /// move/remove：被移动子树的根；seat：被入座的用户。
+  sourceUserId    BigInt   @map("source_user_id")
+  /// move/remove：新上级；seat：指定的上级。
+  targetUserId    BigInt   @map("target_user_id")
+  subtreeSize     Int      @map("subtree_size")
+  snapshot        String   @db.MediumText
+  createdAt       DateTime @map("created_at") @db.DateTime(3)
+
+  @@map("market_tree_operations")
+}
+
 /// 创业专区已支付的报单资格。每件商品的每 1 个数量、且单价等于当时的 N，写一行。
 /// 用户不能操作报单。orderAt 是订单下单时间，每日检查按它和 id 决定先后。
 model StartupSubOrder {
