@@ -8,6 +8,7 @@ import { AdminUsersService } from '../../src/modules/admin/admin-users.service';
 import { CatalogService } from '../../src/modules/catalog/catalog.service';
 import { SettingsService } from '../../src/modules/settings/settings.service';
 import { AddressesService } from '../../src/modules/users/addresses.service';
+import { TreesService } from '../../src/modules/rewards/trees/trees.service';
 import { KycService } from '../../src/modules/users/kyc.service';
 import { UsersService } from '../../src/modules/users/users.service';
 import type { WechatMiniClient } from '../../src/modules/users/wechat-mini.client';
@@ -141,6 +142,11 @@ export function buildStage1(env: AppEnv = stage1Env()) {
   const kyc = new KycService(prisma, clock as unknown as ClockService);
   const addresses = new AddressesService(prisma, clock as unknown as ClockService);
   const catalog = new CatalogService(prisma, clock as unknown as ClockService, env.locked);
-  const adminUsers = new AdminUsersService(prisma, clock as unknown as ClockService, kyc);
+  const adminUsers = new AdminUsersService(
+    prisma,
+    clock as unknown as ClockService,
+    kyc,
+    new TreesService(),
+  );
   return { db, clock, env, tokens, wechat, users, kyc, addresses, catalog, adminUsers, settings };
 }

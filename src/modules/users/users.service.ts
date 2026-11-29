@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import type { User, UserIdentity } from '@prisma/client';
 import { MiniProgramTokenService } from '../../common/auth/mini-program-token.service';
+import { hashPassword, verifyPassword } from '../../common/auth/password-hasher';
 import { USER_STATUS_ACTIVE } from '../../common/auth/user-status';
 import { ClockService } from '../../common/clock/clock.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -359,6 +360,36 @@ export class UsersService implements OnModuleInit {
     });
     return { phone };
   }
+
+  /**
+   * 账号密码登录。凭据由后台「创建空白用户」写入（默认密码 123456）。
+   * 账号不存在时也走一次哈希校验，避免通过响应时间探测账号。
+   */
+  async loginWithPassword(account: string, password: string): Promise<UserSessionResult> {
+    const trimmedAccount = account.trim();
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(trimmedAccount) || password.length < 1 || password.length > 64) {
+      throw new BadRequestException('账号或密码不正确');
+    }
+    const credential = await this.prisma.userPasswordCredential.findUnique({
+      where: { account: trimmedAccount },
+    });
+    const probe = await verifyPassword(
+      credential?.passwordHash ?? (await this.dummyPasswordHash()),
+      password,
+    );
+    if (!credential || !probe) {
+      throw new UnauthorizedException('账号或密码不正确');
+    }
+    const user = await this.requireActiveUser(credential.userId);
+    return this.issue(user);
+  }
+
+  private dummyPasswordHash(): Promise<string> {
+    this.dummyHash ??= hashPassword('not-a-login-password');
+    return this.dummyHash;
+  }
+
+  private dummyHash: Promise<string> | null = null;
 
   private async issue(user: User): Promise<UserSessionResult> {
     const issued = await this.tokens.issue(user.id);

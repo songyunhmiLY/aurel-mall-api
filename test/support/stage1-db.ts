@@ -402,6 +402,7 @@ export class Stage1Db {
   readonly positionDividendPeriod = new MemoryTable([['performanceMonth']]);
   readonly positionDividendExclusion = new MemoryTable([['periodId', 'userId']]);
   readonly positionDividendRecord = new MemoryTable([['periodId', 'userId', 'positionCode']]);
+  readonly userPasswordCredential = new MemoryTable([['userId'], ['account']]);
   readonly marketTreeOperation = new MemoryTable([]);
   readonly redPacketDailyAccrual = new MemoryTable([['bizDate']]);
   readonly redPacketPoolOverride = new MemoryTable([['bizDate']]);
@@ -573,6 +574,7 @@ export class Stage1Db {
       this.positionDividendPeriod,
       this.positionDividendExclusion,
       this.positionDividendRecord,
+      this.userPasswordCredential,
       this.marketTreeOperation,
       this.redPacketDailyAccrual,
       this.redPacketPoolOverride,

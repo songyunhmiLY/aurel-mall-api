@@ -1,8 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma, User } from '@prisma/client';
 import { USER_STATUS_ACTIVE, USER_STATUS_DISABLED } from '../../common/auth/user-status';
+import { hashPassword } from '../../common/auth/password-hasher';
+import { isUniqueConflict } from '../../common/prisma/prisma-errors';
 import { ClockService } from '../../common/clock/clock.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { MARKET_TREE_SLOTS } from '../rewards/trees/market-tree.constants';
+import { TreesService } from '../rewards/trees/trees.service';
 import { PRODUCT_ZONE_MALL, PRODUCT_ZONE_STARTUP } from '../catalog/catalog.constants';
 import { COFOUNDER_STATUS_ACTIVE } from '../cofounder/cofounder.constants';
 import { OPS_TEAM_STATUS_ACTIVE } from '../ops-team/ops-team.constants';
@@ -50,6 +54,22 @@ export interface AdminUserStats {
   identities: string[];
 }
 
+export interface BlankUserSeatView {
+  targetUserId: string;
+  slot: number;
+}
+
+export interface BlankUserView {
+  userId: string;
+  /** H5 账号密码登录用的账号。 */
+  account: string;
+  nickname: string;
+  inviterId: string;
+  inviterNickname: string;
+  seated: boolean;
+  seat: BlankUserSeatView | null;
+}
+
 export interface AdminUserView extends AdminUserStats {
   id: bigint;
   status: string;
@@ -80,6 +100,7 @@ export class AdminUsersService {
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly kyc: KycService,
+    private readonly trees: TreesService,
   ) {}
 
   async list(query: {
@@ -150,6 +171,130 @@ export class AdminUsersService {
   async getKyc(id: bigint): Promise<KycView> {
     await this.requireUser(id);
     return this.kyc.getForUser(id);
+  }
+
+  /**
+   * 创建空白用户：指定邀请者建立邀请关系，昵称缺省取「邀请者昵称+占座」，
+   * 写入账号密码登录凭据（缺省密码 123456）。指定市场节点时免报单入座，
+   * 目标必须是邀请者本人或邀请者市场子树内的节点，且未满 3 个下级。
+   * 整个过程一个事务：入座校验失败时连同用户一起回滚。
+   */
+  async createBlank(
+    operatorAdminId: bigint,
+    dto: {
+      inviterId: string;
+      account?: string;
+      nickname?: string;
+      password?: string;
+      seatTargetUserId?: string;
+    },
+  ): Promise<BlankUserView> {
+    const inviterId = BigInt(dto.inviterId);
+    const now = await this.clock.now();
+    return this.prisma.$transaction(async (tx) => {
+      const inviter = await tx.user.findUnique({ where: { id: inviterId } });
+      if (!inviter || inviter.status !== USER_STATUS_ACTIVE) {
+        throw new BadRequestException('邀请者不存在或已停用');
+      }
+      const inviterInvite = await tx.inviteTreeNode.findUnique({ where: { userId: inviterId } });
+      if (!inviterInvite) {
+        throw new BadRequestException('邀请者缺少邀请关系，不能作为邀请者');
+      }
+      const nickname = (dto.nickname ?? '').trim() || `${inviter.nickname}占座`;
+      if (nickname.length > 64) {
+        throw new BadRequestException('昵称不能超过 64 个字符');
+      }
+      const password = dto.password?.trim() || '123456';
+      const user = await tx.user.create({
+        data: {
+          status: USER_STATUS_ACTIVE,
+          nickname,
+          avatarUrl: null,
+          phone: null,
+          inviteCode: null,
+          member: false,
+          seated: false,
+          messagesReadAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      const account = dto.account?.trim() || `u${user.id.toString()}`;
+      try {
+        await tx.userPasswordCredential.create({
+          data: {
+            userId: user.id,
+            account,
+            passwordHash: await hashPassword(password),
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+      } catch (error) {
+        if (isUniqueConflict(error)) {
+          throw new BadRequestException(`登录账号 ${account} 已存在，请换一个`);
+        }
+        throw error;
+      }
+      await tx.inviteTreeNode.create({
+        data: {
+          userId: user.id,
+          parentUserId: inviterId,
+          depth: inviterInvite.depth + 1,
+          path: `${inviterInvite.path}${user.id.toString()}/`,
+          joinedAt: now,
+        },
+      });
+      let seat: BlankUserSeatView | null = null;
+      if (dto.seatTargetUserId) {
+        const targetUserId = BigInt(dto.seatTargetUserId);
+        const target = await tx.marketTreeNode.findUnique({ where: { userId: targetUserId } });
+        if (!target) {
+          throw new BadRequestException('目标市场节点不存在或尚未入座');
+        }
+        const inviterMarket = await tx.marketTreeNode.findUnique({ where: { userId: inviterId } });
+        const inRange =
+          target.userId === inviterId ||
+          (inviterMarket !== null && target.path.startsWith(inviterMarket.path));
+        if (!inRange) {
+          throw new BadRequestException('目标市场节点不在邀请者的市场范围内，不能指定');
+        }
+        if (target.childCount >= MARKET_TREE_SLOTS.length) {
+          throw new BadRequestException('目标市场已满 3 个下级，请先摘除其中一个市场腾出空位');
+        }
+        const { node: placed, slot } = await this.trees.seatAt(tx, user.id, targetUserId, now);
+        await tx.marketTreeOperation.create({
+          data: {
+            opType: 'seat',
+            operatorAdminId,
+            sourceUserId: user.id,
+            targetUserId,
+            subtreeSize: 1,
+            snapshot: JSON.stringify({
+              opType: 'seat',
+              operatorAdminId: operatorAdminId.toString(),
+              userId: user.id.toString(),
+              parentUserId: targetUserId.toString(),
+              slot,
+              depth: placed.depth,
+              path: placed.path,
+              createdBy: 'blank-user',
+            }),
+            createdAt: now,
+          },
+        });
+        seat = { targetUserId: targetUserId.toString(), slot };
+      }
+      return {
+        userId: user.id.toString(),
+        account,
+        nickname,
+        inviterId: inviterId.toString(),
+        inviterNickname: inviter.nickname,
+        seated: seat !== null,
+        seat,
+      };
+    });
   }
 
   private async setStatus(id: bigint, status: string): Promise<AdminUserView> {

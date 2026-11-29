@@ -1,6 +1,9 @@
-import { Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { AdminJwtGuard } from '../../common/auth/admin-jwt.guard';
+import type { AdminPrincipal } from '../../common/auth/admin-principal';
+import { CurrentAdmin } from '../../common/auth/current-admin.decorator';
 import { parsePage, parsePageSize, parseRouteId } from '../../common/http/parse-id';
+import { CreateBlankUserDto } from './dto/create-blank-user.dto';
 import { AdminUsersService } from './admin-users.service';
 
 /** 积分下限按「分」传，必须是整数；缺省或非法时不加这个条件。 */
@@ -42,6 +45,12 @@ export class AdminUsersController {
   @Get(':id/kyc')
   kyc(@Param('id') id: string) {
     return this.users.getKyc(parseRouteId(id));
+  }
+
+  @Post('blank')
+  @HttpCode(200)
+  createBlank(@CurrentAdmin() admin: AdminPrincipal, @Body() body: CreateBlankUserDto) {
+    return this.users.createBlank(admin.id, body);
   }
 
   @Post(':id/disable')

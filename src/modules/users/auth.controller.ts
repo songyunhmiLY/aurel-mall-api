@@ -5,6 +5,7 @@ import type { UserPrincipal } from '../../common/auth/user-principal';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { MiniLoginDto } from './dto/mini-login.dto';
 import { MiniPhoneDto } from './dto/mini-phone.dto';
+import { PasswordLoginDto } from './dto/password-login.dto';
 import { PreviewLoginDto } from './dto/preview-login.dto';
 import { PreviewAuthEnabledGuard } from './preview-auth.guard';
 import { UsersService } from './users.service';
@@ -26,6 +27,13 @@ export class AuthController {
   @UseGuards(PreviewAuthEnabledGuard)
   previewLogin(@Body() body: PreviewLoginDto) {
     return this.users.loginPreview(body.subject);
+  }
+
+  @Post('password/login')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  passwordLogin(@Body() body: PasswordLoginDto) {
+    return this.users.loginWithPassword(body.account, body.password);
   }
 
   @Post('mini/phone')

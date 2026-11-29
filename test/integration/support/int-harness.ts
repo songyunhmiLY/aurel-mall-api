@@ -134,7 +134,7 @@ export function buildIntHarness(databaseUrl: string) {
   const addresses = new AddressesService(prisma, clock);
   const banks = new BankAccountService(prisma, clock);
   const catalog = new CatalogService(prisma, clock, env.locked);
-  const adminUsers = new AdminUsersService(prisma, clock, kyc);
+  const adminUsers = new AdminUsersService(prisma, clock, kyc, new TreesService());
 
   const wallet = new WalletService(prisma, clock);
   const trees = new TreesService();
