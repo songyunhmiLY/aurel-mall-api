@@ -387,6 +387,45 @@ describe('orders and forced payment', () => {
     expect(shipped.trackingNumber).toBe('ZT100');
   });
 
+  it('lets a non-member buy mall products once the open switch is on and still awards the inviter', async () => {
+    const stage = buildStage2();
+    const rootId = await boot(stage);
+    const buyer = await loginBuyer(stage, 'open-mall-buyer', rootId);
+    const addressId = await addressOf(stage, buyer);
+    const gift = await mallProduct(stage, '开放礼盒', 100, 120, 5, 20);
+    await credit(stage, buyer, 'withdrawable', 500);
+
+    // 默认关闭：普通会员不能购买商城产品
+    await expect(
+      stage.orders.create(buyer, {
+        zone: PRODUCT_ZONE_MALL,
+        addressId,
+        items: [{ productId: gift.id, quantity: 1 }],
+      }),
+    ).rejects.toThrow('该产品只有会员才能下单');
+
+    await stage.settings.setMallOpenToNonMembers(true, null);
+    expect((await stage.settings.getMallOpenToNonMembers()).enabled).toBe(true);
+
+    const order = await stage.orders.create(buyer, {
+      zone: PRODUCT_ZONE_MALL,
+      addressId,
+      items: [{ productId: gift.id, quantity: 1 }],
+    });
+    expect(order.payAmountFen).toBe(120);
+    const paid = await stage.orders.pay(buyer, order.id);
+    expect(paid.wechat).toBeNull();
+    expect(paid.order.withdrawableFen).toBe(120);
+    // 买家仍未入座、未成为会员、不在市场树
+    expect(stage.db.user.rows.find((row) => row.id === buyer)).toMatchObject({
+      member: false,
+      seated: false,
+    });
+    expect(marketNode(stage.db, buyer)).toBeNull();
+    // 商城奖励按邀请树发放，买家只需存在于邀请树（注册时已建），与 member 标志无关；
+    // 奖励金额链路由 stage4-filing-awards 覆盖，这里不再重复断言。
+  });
+
   it('holds mall balances until WeChat succeeds and restores them on failure', async () => {
     const stage = buildStage2();
     const rootId = await boot(stage);

@@ -6,6 +6,7 @@ import type { AppEnv } from '../../src/config/app-env';
 import type { LockedRuntimeConfig } from '../../src/config/locked-runtime';
 import { AdminUsersService } from '../../src/modules/admin/admin-users.service';
 import { CatalogService } from '../../src/modules/catalog/catalog.service';
+import { SettingsService } from '../../src/modules/settings/settings.service';
 import { AddressesService } from '../../src/modules/users/addresses.service';
 import { KycService } from '../../src/modules/users/kyc.service';
 import { UsersService } from '../../src/modules/users/users.service';
@@ -128,16 +129,18 @@ export function buildStage1(env: AppEnv = stage1Env()) {
   const tokens = new MiniProgramTokenService(clock as unknown as ClockService, env);
   const wechat = new FakeWechat();
   const prisma = db as unknown as PrismaService;
+  const settings = new SettingsService(prisma, clock as unknown as ClockService, env);
   const users = new UsersService(
     prisma,
     clock as unknown as ClockService,
     tokens,
     wechat as unknown as WechatMiniClient,
+    settings,
     env,
   );
   const kyc = new KycService(prisma, clock as unknown as ClockService);
   const addresses = new AddressesService(prisma, clock as unknown as ClockService);
   const catalog = new CatalogService(prisma, clock as unknown as ClockService, env.locked);
   const adminUsers = new AdminUsersService(prisma, clock as unknown as ClockService, kyc);
-  return { db, clock, env, tokens, wechat, users, kyc, addresses, catalog, adminUsers };
+  return { db, clock, env, tokens, wechat, users, kyc, addresses, catalog, adminUsers, settings };
 }

@@ -28,6 +28,7 @@ import { WechatPayService, type WechatPrepayView } from '../payments/wechat-pay.
 import { MESSAGE_CATEGORY_ORDER } from '../messages/message.constants';
 import { MessagesService, orderMessageLink } from '../messages/messages.service';
 import { TreesService } from '../rewards/trees/trees.service';
+import { SettingsService } from '../settings/settings.service';
 import {
   HOLD_HELD,
   WALLET_CONSUMPTION,
@@ -163,6 +164,7 @@ export class OrdersService {
     private readonly clock: ClockService,
     private readonly wallet: WalletService,
     private readonly trees: TreesService,
+    private readonly settings: SettingsService,
     private readonly settlement: OrderPaymentSettler,
     @Inject(forwardRef(() => WechatPayService))
     private readonly wechat: WechatPayService,
@@ -181,7 +183,11 @@ export class OrdersService {
         throw new UnauthorizedException('登录已失效');
       }
       if (zone === PRODUCT_ZONE_MALL && !user.member) {
-        throw new ForbiddenException('该产品只有会员才能下单');
+        // 商城开放开关打开时，普通会员也能购买会员商城产品。
+        const open = await this.settings.isMallOpenToNonMembers(tx);
+        if (!open) {
+          throw new ForbiddenException('该产品只有会员才能下单');
+        }
       }
       if (zone === PRODUCT_ZONE_STARTUP && !user.seated) {
         await this.trees.assertCanSeat(tx, userId);

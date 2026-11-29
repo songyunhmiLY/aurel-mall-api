@@ -41,6 +41,7 @@ import { RefundsService } from '../../../src/modules/orders/refunds.service';
 import { CofounderDividendService } from '../../../src/modules/cofounder/cofounder-dividend.service';
 import { CofounderPoolService } from '../../../src/modules/cofounder/cofounder-pool.service';
 import { CofounderSettingsService } from '../../../src/modules/cofounder/cofounder-settings.service';
+import { SettingsService } from '../../../src/modules/settings/settings.service';
 import { OpsTeamDividendService } from '../../../src/modules/ops-team/ops-team-dividend.service';
 import { OpsTeamEnrollmentService } from '../../../src/modules/ops-team/ops-team-enrollment.service';
 import { StudioSubsidyService } from '../../../src/modules/studio/studio-subsidy.service';
@@ -121,7 +122,14 @@ export function buildIntHarness(databaseUrl: string) {
   const tokens = new MiniProgramTokenService(clock, env);
   const wechat = new FakeWechat();
 
-  const users = new UsersService(prisma, clock, tokens, wechat as unknown as WechatMiniClient, env);
+  const users = new UsersService(
+    prisma,
+    clock,
+    tokens,
+    wechat as unknown as WechatMiniClient,
+    new SettingsService(prisma, clock, env),
+    env,
+  );
   const kyc = new KycService(prisma, clock);
   const addresses = new AddressesService(prisma, clock);
   const banks = new BankAccountService(prisma, clock);
@@ -187,11 +195,13 @@ export function buildIntHarness(databaseUrl: string) {
     undefined,
     cash,
   );
+  const settings = new SettingsService(prisma, clock, env);
   const orders = new OrdersService(
     prisma,
     clock,
     wallet,
     trees,
+    settings,
     settlement,
     wechatPay,
     env.locked,

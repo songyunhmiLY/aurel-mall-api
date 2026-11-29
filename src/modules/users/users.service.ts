@@ -23,6 +23,7 @@ import {
   ROOT_INVITE_CODE,
   ROOT_NICKNAME,
 } from './identity.constants';
+import { SettingsService } from '../settings/settings.service';
 import { WechatMiniClient } from './wechat-mini.client';
 
 export interface UserSessionView {
@@ -40,6 +41,8 @@ export interface UserSessionResult {
   tokenType: 'Bearer';
   expiresAt: string;
   user: UserSessionView;
+  /** 商城开放开关：true 时普通会员也能购买会员商城产品。 */
+  mallOpenToNonMembers: boolean;
 }
 
 const PREVIEW_SUBJECT = /^[A-Za-z0-9._-]{1,64}$/;
@@ -58,6 +61,7 @@ export class UsersService implements OnModuleInit {
     private readonly clock: ClockService,
     private readonly tokens: MiniProgramTokenService,
     private readonly wechat: WechatMiniClient,
+    private readonly settings: SettingsService,
     @Inject(APP_ENV) private readonly env: AppEnv,
   ) {}
 
@@ -371,6 +375,7 @@ export class UsersService implements OnModuleInit {
         member: await this.isMember(user.id),
         status: user.status,
       },
+      mallOpenToNonMembers: await this.settings.isMallOpenToNonMembers(),
     };
   }
 

@@ -4,6 +4,7 @@ import { ClockModule } from '../../common/clock/clock.module';
 import { MessagesModule } from '../messages/messages.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { RewardsModule } from '../rewards/rewards.module';
+import { SettingsModule } from '../settings/settings.module';
 import { TreesModule } from '../rewards/trees/trees.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { AdminOrdersController } from './admin-orders.controller';
@@ -27,6 +28,7 @@ import { SettlementCompensationService } from './settlement-compensation.service
     WalletModule,
     TreesModule,
     RewardsModule,
+    SettingsModule,
     forwardRef(() => PaymentsModule),
   ],
   controllers: [

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../../common/auth/auth.module';
 import { ClockModule } from '../../common/clock/clock.module';
+import { SettingsModule } from '../settings/settings.module';
 import { AddressesController } from './addresses.controller';
 import { AddressesService } from './addresses.service';
 import { AuthController } from './auth.controller';
@@ -12,7 +13,7 @@ import { UsersService } from './users.service';
 import { WechatMiniClient } from './wechat-mini.client';
 
 @Module({
-  imports: [AuthModule, ClockModule],
+  imports: [AuthModule, ClockModule, SettingsModule],
   controllers: [AuthController, InviterController, KycController, AddressesController],
   providers: [
     UsersService,

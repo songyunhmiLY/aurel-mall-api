@@ -1,10 +1,14 @@
 import { BadRequestException, Inject, Injectable, OnModuleInit } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type { AppEnv } from '../../config/app-env';
 import { APP_ENV } from '../../config/tokens';
 import { ClockService } from '../../common/clock/clock.service';
 import { nextBizMonth, shanghaiBizMonth } from '../../common/clock/shanghai-calendar';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { MARKETING_MANAGER_MARKET_THRESHOLD_KEY } from './settings.constants';
+import {
+  MALL_OPEN_TO_NON_MEMBERS_KEY,
+  MARKETING_MANAGER_MARKET_THRESHOLD_KEY,
+} from './settings.constants';
 
 const MAX_FEN = 9223372036854775807n;
 
@@ -13,6 +17,11 @@ export interface MarketThresholdSetting {
   thresholdFen: bigint;
   nextMonth: string;
   nextThresholdFen: bigint;
+}
+
+export interface MallOpenSetting {
+  enabled: boolean;
+  updatedAt: string | null;
 }
 
 /**
@@ -99,6 +108,52 @@ export class SettingsService implements OnModuleInit {
       });
     }
     return this.getMarketingManagerMarketThreshold();
+  }
+
+  /**
+   * 商城开放开关。开启后普通会员（未入座的注册用户）也能购买会员商城产品。
+   * 存 admin_settings 布尔键，默认关闭；订单创建事务内读取。
+   */
+  async isMallOpenToNonMembers(tx?: Prisma.TransactionClient): Promise<boolean> {
+    const db = tx ?? this.prisma;
+    const row = await db.adminSetting.findUnique({
+      where: { settingKey: MALL_OPEN_TO_NON_MEMBERS_KEY },
+    });
+    return row?.settingValue === 'true';
+  }
+
+  async getMallOpenToNonMembers(): Promise<MallOpenSetting> {
+    const enabled = await this.isMallOpenToNonMembers();
+    const row = await this.prisma.adminSetting.findUnique({
+      where: { settingKey: MALL_OPEN_TO_NON_MEMBERS_KEY },
+    });
+    return {
+      enabled,
+      updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
+    };
+  }
+
+  async setMallOpenToNonMembers(enabled: boolean, adminUserId: bigint | null): Promise<MallOpenSetting> {
+    const now = await this.clock.now();
+    const data = {
+      settingValue: enabled ? 'true' : 'false',
+      updatedAt: now,
+      updatedByAdminId: adminUserId,
+    };
+    const existing = await this.prisma.adminSetting.findUnique({
+      where: { settingKey: MALL_OPEN_TO_NON_MEMBERS_KEY },
+    });
+    if (existing) {
+      await this.prisma.adminSetting.update({
+        where: { settingKey: MALL_OPEN_TO_NON_MEMBERS_KEY },
+        data,
+      });
+    } else {
+      await this.prisma.adminSetting.create({
+        data: { settingKey: MALL_OPEN_TO_NON_MEMBERS_KEY, ...data },
+      });
+    }
+    return this.getMallOpenToNonMembers();
   }
 }
 

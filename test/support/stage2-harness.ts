@@ -9,6 +9,7 @@ import {
 import { MessagesService } from '../../src/modules/messages/messages.service';
 import { OrdersService } from '../../src/modules/orders/orders.service';
 import { SettlementCompensationService } from '../../src/modules/orders/settlement-compensation.service';
+import { SettingsService } from '../../src/modules/settings/settings.service';
 import type { WechatPayGateway } from '../../src/modules/payments/wechat-pay.gateway';
 import type {
   WechatPayCredentials,
@@ -72,11 +73,13 @@ export function buildStage2(unitPriceFen = 1000) {
     cash,
   );
   const messages = new MessagesService(prisma, clock);
+  const settings = new SettingsService(prisma, clock as unknown as ClockService, env);
   const orders = new OrdersService(
     prisma,
     clock,
     wallet,
     trees,
+    settings,
     settlement,
     wechatPay,
     env.locked,
@@ -104,6 +107,7 @@ export function buildStage2(unitPriceFen = 1000) {
     compensations,
     gateway,
     paySettings,
+    settings,
   };
 }
 

@@ -111,6 +111,7 @@ export function buildStage4(locked: LockedRuntimeConfig = stage4Locked(), thresh
     },
   };
   const gateway = { createJsapiTransaction: jest.fn(), verifyAndDecrypt: jest.fn() };
+  const settings = new SettingsService(prisma, clock, env);
   const wechatPay = new WechatPayService(
     prisma,
     clock,
@@ -126,6 +127,7 @@ export function buildStage4(locked: LockedRuntimeConfig = stage4Locked(), thresh
     clock,
     wallet,
     trees,
+    settings,
     settlement,
     wechatPay,
     locked,
@@ -161,7 +163,6 @@ export function buildStage4(locked: LockedRuntimeConfig = stage4Locked(), thresh
   const studioSettings = new StudioSettingsService(prisma, clock);
   const studioEnrollment = new StudioEnrollmentService(prisma, clock);
   const displayNames = new DisplayNameService(prisma, clock, wallet);
-  const settings = new SettingsService(prisma, clock, env);
   const performance = new MarketPerformanceService(prisma);
   const positions = new PositionsService(prisma, clock, locked, settings, performance, credits);
   const team = new TeamService(prisma, clock, performance);
