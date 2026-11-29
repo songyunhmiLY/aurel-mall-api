@@ -86,6 +86,7 @@ export class AdminUsersService {
     id?: bigint;
     nickname?: string;
     phone?: string;
+    minPointsFen?: bigint;
     page: number;
     pageSize: number;
   }): Promise<AdminUserPage> {
@@ -98,6 +99,19 @@ export class AdminUsersService {
     }
     if (query.phone) {
       where.phone = query.phone;
+    }
+    if (query.minPointsFen !== undefined) {
+      const holders = await this.prisma.walletAccount.findMany({
+        where: { walletType: WALLET_POINTS, balanceFen: { gte: query.minPointsFen } },
+        select: { userId: true },
+      });
+      const ids = holders.map((row) => row.userId);
+      if (query.id !== undefined && !ids.some((id) => id === query.id)) {
+        return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
+      }
+      if (query.id === undefined) {
+        where.id = { in: ids };
+      }
     }
     const [total, rows] = await Promise.all([
       this.prisma.user.count({ where }),

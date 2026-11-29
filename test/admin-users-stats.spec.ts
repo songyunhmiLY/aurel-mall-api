@@ -194,4 +194,23 @@ describe('admin users list and detail stats', () => {
     expect(detail.identities).toEqual(['member']);
     expect(detail.inviteeCount).toBe(0);
   });
+
+  it('filters users by points balance lower bound', async () => {
+    const { db, adminUsers } = buildStage1();
+    db.user.create({ data: makeUser('甲') });
+    db.user.create({ data: makeUser('乙') });
+    db.user.create({ data: makeUser('丙') });
+    // 1 有 1000 积分（100000 分），2 差 1 分，3 没有积分账户。
+    db.walletAccount.create({ data: { userId: 1n, walletType: 'points', balanceFen: 100000n, frozenFen: 0n, updatedAt: now } });
+    db.walletAccount.create({ data: { userId: 2n, walletType: 'points', balanceFen: 99999n, frozenFen: 0n, updatedAt: now } });
+
+    const page = await adminUsers.list({ minPointsFen: 100000n, page: 1, pageSize: 20 });
+    expect(page.total).toBe(1);
+    expect(page.items[0]?.id.toString()).toBe('1');
+
+    // 与其他条件叠加时按交集处理：用户 3 无积分，命中为空。
+    const none = await adminUsers.list({ id: 3n, minPointsFen: 100000n, page: 1, pageSize: 20 });
+    expect(none.total).toBe(0);
+    expect(none.items).toEqual([]);
+  });
 });

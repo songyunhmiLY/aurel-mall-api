@@ -3,6 +3,13 @@ import { AdminJwtGuard } from '../../common/auth/admin-jwt.guard';
 import { parsePage, parsePageSize, parseRouteId } from '../../common/http/parse-id';
 import { AdminUsersService } from './admin-users.service';
 
+/** 积分下限按「分」传，必须是整数；缺省或非法时不加这个条件。 */
+function parseFenBound(value: string | undefined): bigint | undefined {
+  const text = value?.trim();
+  if (!text || !/^\d+$/.test(text)) return undefined;
+  return BigInt(text);
+}
+
 @Controller('admin/users')
 @UseGuards(AdminJwtGuard)
 export class AdminUsersController {
@@ -13,6 +20,7 @@ export class AdminUsersController {
     @Query('id') id?: string,
     @Query('nickname') nickname?: string,
     @Query('phone') phone?: string,
+    @Query('minPointsFen') minPointsFen?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
@@ -20,6 +28,7 @@ export class AdminUsersController {
       id: id === undefined || id.trim() === '' ? undefined : parseRouteId(id.trim()),
       nickname: nickname?.trim() || undefined,
       phone: phone?.trim() || undefined,
+      minPointsFen: parseFenBound(minPointsFen),
       page: parsePage(page),
       pageSize: parsePageSize(pageSize),
     });
