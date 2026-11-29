@@ -21,6 +21,11 @@ import {
   eventSettingKey,
   isDeliveryMode,
   notifySettingKeys,
+  DAILY_TIME_PATTERN,
+  DEFAULT_DAILY_THRESHOLD_FEN,
+  DEFAULT_DAILY_TIME,
+  NOTIFY_DAILY_THRESHOLD_FEN_KEY,
+  NOTIFY_DAILY_TIME_KEY,
   type DeliveryMode,
 } from './notifications.constants';
 
@@ -58,7 +63,16 @@ export interface NotificationSettingsView {
     region: string | null;
   };
   events: NotificationEventView[];
+  /** 积分余额每日提醒。只发短信，事件开关在 events 里。 */
+  daily: DailyReminderConfig;
   updatedAt: string | null;
+}
+
+export interface DailyReminderConfig {
+  /** 上海时间 HH:mm。 */
+  time: string;
+  /** 积分余额下限（分），含端点。 */
+  thresholdFen: number;
 }
 
 export interface SmsCredentials {
@@ -81,6 +95,7 @@ export interface NotificationRuntime {
   deliveryMode: DeliveryMode | null;
   sms: SmsCredentials | null;
   events: Record<NotifyEvent, NotificationEventConfig>;
+  daily: DailyReminderConfig;
 }
 
 export interface UpdateSmsInput {
@@ -104,6 +119,7 @@ export interface UpdateNotificationSettingsInput {
   deliveryMode?: string;
   sms?: UpdateSmsInput;
   events?: UpdateEventInput[];
+  daily?: Partial<DailyReminderConfig>;
 }
 
 @Injectable()
@@ -210,6 +226,7 @@ function toView(raw: Map<string, SettingRow>): NotificationSettingsView {
       region: text(raw, NOTIFY_SMS_REGION_KEY),
     },
     events: NOTIFY_EVENTS.map((event) => toEventView(raw, event)),
+    daily: readDaily(raw),
     updatedAt: latest(raw),
   };
 }
@@ -242,6 +259,18 @@ function toRuntime(raw: Map<string, SettingRow>): NotificationRuntime {
           }
         : null,
     events,
+    daily: readDaily(raw),
+  };
+}
+
+function readDaily(raw: Map<string, SettingRow>): DailyReminderConfig {
+  const time = text(raw, NOTIFY_DAILY_TIME_KEY);
+  const threshold = text(raw, NOTIFY_DAILY_THRESHOLD_FEN_KEY);
+  const parsed = threshold === null ? NaN : Number(threshold);
+  return {
+    time: time && DAILY_TIME_PATTERN.test(time) ? time : DEFAULT_DAILY_TIME,
+    thresholdFen:
+      Number.isSafeInteger(parsed) && parsed > 0 ? parsed : DEFAULT_DAILY_THRESHOLD_FEN,
   };
 }
 
@@ -322,6 +351,22 @@ function validateUpdate(input: UpdateNotificationSettingsInput): Array<[string, 
       }
       seen.add(event.event);
       writes.push(...validateEvent(event));
+    }
+  }
+  if (input.daily !== undefined) {
+    const daily = input.daily;
+    if (daily.time !== undefined) {
+      const time = daily.time.trim();
+      if (!DAILY_TIME_PATTERN.test(time)) {
+        throw new BadRequestException('每日提醒时间不正确');
+      }
+      writes.push([NOTIFY_DAILY_TIME_KEY, time]);
+    }
+    if (daily.thresholdFen !== undefined) {
+      if (!Number.isSafeInteger(daily.thresholdFen) || daily.thresholdFen <= 0) {
+        throw new BadRequestException('积分提醒门槛不正确');
+      }
+      writes.push([NOTIFY_DAILY_THRESHOLD_FEN_KEY, String(daily.thresholdFen)]);
     }
   }
   return writes;

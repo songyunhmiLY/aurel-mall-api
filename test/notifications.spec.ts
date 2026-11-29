@@ -130,6 +130,7 @@ function runtime(
     deliveryMode: patch.deliveryMode === undefined ? 'both' : patch.deliveryMode,
     sms: patch.sms === undefined ? null : patch.sms,
     events,
+    daily: patch.daily ?? { time: '09:00', thresholdFen: 100_000 },
   };
 }
 
@@ -960,6 +961,46 @@ describe('notification buffer', () => {
         occurredAt: now,
       },
     ]);
+  });
+});
+
+describe('daily reminder delivery', () => {
+  it('sends by sms even when the global mode is wechat and never sends by wechat', async () => {
+    const config = runtime({
+      deliveryMode: 'wechat',
+      sms: {
+        secretId: 'id',
+        secretKey: SECRET,
+        sdkAppId: '1400000000',
+        signName: 'sign',
+        region: 'ap-guangzhou',
+      },
+      events: {
+        points_daily_reminder: {
+          enabled: true,
+          smsTemplateId: '778899',
+          slots: [{ channel: 'sms', slot: '1', field: 'pointsAmount' }],
+        },
+      },
+    });
+    const { dispatch, wechat, sms, directory } = harness(config);
+    await dispatch.deliver(
+      [
+        {
+          type: 'points_daily_reminder',
+          userId: 7n,
+          pointsFen: 100_000n,
+          occurredAt: NOW,
+        },
+      ],
+      directory,
+      wechat,
+      sms,
+    );
+    expect(sms.sends).toHaveLength(1);
+    expect(sms.sends[0]!.params).toEqual(['1000.00']);
+    expect(sms.sends[0]!.templateId).toBe('778899');
+    expect(wechat.sends).toHaveLength(0);
   });
 });
 

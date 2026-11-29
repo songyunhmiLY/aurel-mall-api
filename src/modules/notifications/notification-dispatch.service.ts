@@ -9,7 +9,11 @@ import {
   type NotificationRuntime,
   type NotifySlot,
 } from './notification-settings.service';
-import { DEFAULT_NOTIFY_PAGE, type DeliveryMode } from './notifications.constants';
+import {
+  DAILY_REMINDER_EVENT,
+  DEFAULT_NOTIFY_PAGE,
+  type DeliveryMode,
+} from './notifications.constants';
 import type { SmsSender } from './tencent-sms.client';
 import { TencentSmsClient } from './tencent-sms.client';
 import type { SubscribeSender } from './wechat-subscribe.client';
@@ -53,10 +57,12 @@ export class NotificationDispatchService {
     sms: SmsSender,
   ): Promise<void> {
     const runtime = await this.settings.readForSend();
-    if (!runtime.deliveryMode) {
+    const pending = intents.filter((intent) => runtime.events[eventOf(intent)].enabled);
+    // 每日积分提醒是独立的短信任务，即使全局推送方式没选或未包含短信也要送达。
+    const hasDaily = pending.some((intent) => eventOf(intent) === DAILY_REMINDER_EVENT);
+    if (!runtime.deliveryMode && !hasDaily) {
       return;
     }
-    const pending = intents.filter((intent) => runtime.events[eventOf(intent)].enabled);
     if (pending.length === 0) {
       return;
     }
@@ -95,14 +101,22 @@ export class NotificationDispatchService {
     const eventName = eventOf(intent);
     const event = runtime.events[eventName];
     const mode = runtime.deliveryMode;
-    if (!mode || !event.enabled) {
+    const forceSms = eventName === DAILY_REMINDER_EVENT;
+    if ((!mode && !forceSms) || !event.enabled) {
       return;
     }
     const recipient = recipients.get(intent.userId.toString());
     const orderNo = resolveOrderNo(intent, orderNos);
     const values = slotValues(intent, orderNo);
     const page = event.pagePath ?? DEFAULT_NOTIFY_PAGE;
-    if (wantsWechat(mode) && event.wechatTemplateId && recipient?.openid && wechat.configured()) {
+    if (
+      !forceSms &&
+      mode &&
+      wantsWechat(mode) &&
+      event.wechatTemplateId &&
+      recipient?.openid &&
+      wechat.configured()
+    ) {
       const data = pickSlots(event.slots, 'wechat', values);
       try {
         await wechat.send({
@@ -117,7 +131,12 @@ export class NotificationDispatchService {
         );
       }
     }
-    if (wantsSms(mode) && event.smsTemplateId && runtime.sms && recipient?.phoneE164) {
+    if (
+      (forceSms || (mode && wantsSms(mode))) &&
+      event.smsTemplateId &&
+      runtime.sms &&
+      recipient?.phoneE164
+    ) {
       const params = smsParams(event.slots, values);
       try {
         await sms.send({
@@ -148,6 +167,9 @@ function wantsSms(mode: DeliveryMode): boolean {
 }
 
 function resolveOrderNo(intent: NotifyIntent, orderNos: Map<string, string>): string {
+  if (intent.type === 'points_daily_reminder') {
+    return '';
+  }
   if (intent.type !== 'wallet_credit') {
     return intent.orderNo;
   }

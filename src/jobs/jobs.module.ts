@@ -4,6 +4,7 @@ import type { AppEnv } from '../config/app-env';
 import { toBullMqConnection } from '../config/redis-url';
 import { APP_ENV } from '../config/tokens';
 import { CofounderModule } from '../modules/cofounder/cofounder.module';
+import { NotificationsModule } from '../modules/notifications/notifications.module';
 import { OrdersModule } from '../modules/orders/orders.module';
 import { FilingModule } from '../modules/rewards/filing/filing.module';
 import { PositionsModule } from '../modules/rewards/positions/positions.module';
@@ -27,6 +28,7 @@ import { DUE_QUEUE } from './jobs.constants';
     RedPacketModule,
     CofounderModule,
     OrdersModule,
+    NotificationsModule,
   ],
   providers: [DueJobRunner, DueJobProcessor, DueJobScheduler],
   exports: [DueJobRunner],

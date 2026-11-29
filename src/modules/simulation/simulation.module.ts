@@ -5,6 +5,7 @@ import { JobsModule } from '../../jobs/jobs.module';
 import { CofounderPayModule } from '../cofounder/cofounder-pay.module';
 import { CofounderModule } from '../cofounder/cofounder.module';
 import { OpsTeamModule } from '../ops-team/ops-team.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { OrdersModule } from '../orders/orders.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { RedPacketModule } from '../rewards/red-packet/red-packet.module';
@@ -32,6 +33,7 @@ import { SimulationService } from './simulation.service';
     CofounderPayModule,
     StudioModule,
     OpsTeamModule,
+    NotificationsModule,
   ],
   controllers: [SimulationController],
   providers: [

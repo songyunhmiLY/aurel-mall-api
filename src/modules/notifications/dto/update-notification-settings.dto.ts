@@ -4,13 +4,20 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { NOTIFY_EVENTS } from '../../../common/notify/notify-intent';
-import { DELIVERY_MODES, NOTIFY_PAGE_MAX } from '../notifications.constants';
+import {
+  DAILY_TIME_PATTERN,
+  DELIVERY_MODES,
+  NOTIFY_PAGE_MAX,
+} from '../notifications.constants';
 
 const SLOT_FIELDS = [
   'amount',
@@ -93,6 +100,17 @@ export class UpdateNotifyEventDto {
   slots?: NotifySlotDto[];
 }
 
+export class UpdateDailyReminderDto {
+  @IsOptional()
+  @Matches(DAILY_TIME_PATTERN, { message: '每日提醒时间不正确' })
+  time?: string;
+
+  @IsOptional()
+  @IsInt({ message: '积分提醒门槛不正确' })
+  @Min(1, { message: '积分提醒门槛不正确' })
+  thresholdFen?: number;
+}
+
 export class UpdateNotificationSettingsDto {
   @IsOptional()
   @IsIn(DELIVERY_MODES, { message: '推送方式不正确' })
@@ -108,4 +126,9 @@ export class UpdateNotificationSettingsDto {
   @ValidateNested({ each: true })
   @Type(() => UpdateNotifyEventDto)
   events?: UpdateNotifyEventDto[];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => UpdateDailyReminderDto)
+  daily?: UpdateDailyReminderDto;
 }

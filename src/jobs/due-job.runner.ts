@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { CofounderDividendService } from '../modules/cofounder/cofounder-dividend.service';
 import { OrderTimeoutService } from '../modules/orders/order-timeout.service';
 import { SettlementCompensationService } from '../modules/orders/settlement-compensation.service';
+import { DailyPointsReminderService } from '../modules/notifications/daily-points-reminder.service';
 import { FilingService } from '../modules/rewards/filing/filing.service';
 import { PositionsService } from '../modules/rewards/positions/positions.service';
 import {
@@ -30,6 +31,7 @@ export class DueJobRunner {
     private readonly cofounders: CofounderDividendService,
     private readonly compensations: SettlementCompensationService,
     private readonly orderTimeouts: OrderTimeoutService,
+    private readonly pointsReminder: DailyPointsReminderService,
   ) {}
 
   async runDue(options?: DueJobOptions): Promise<void> {
@@ -38,6 +40,7 @@ export class DueJobRunner {
     await this.redPackets.runDue(options?.redPacketPool);
     await this.cofounders.runDue();
     await this.compensations.runDue();
+    await this.pointsReminder.runDue();
     // 超时关单放最后：先让补偿有机会结算，结算成功的订单就不再是待支付了。
     await this.orderTimeouts.closeExpired();
   }

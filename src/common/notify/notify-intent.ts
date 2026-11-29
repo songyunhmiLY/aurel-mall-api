@@ -12,6 +12,7 @@ export const NOTIFY_EVENTS = [
   'wallet_credit_withdrawable',
   'wallet_credit_points',
   'wallet_credit_consumption',
+  'points_daily_reminder',
 ] as const;
 
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
@@ -25,6 +26,7 @@ export const NOTIFY_EVENT_FIELDS = {
   wallet_credit_withdrawable: ['amount', 'time', 'orderNo', 'bizType'],
   wallet_credit_points: ['amount', 'time', 'orderNo', 'bizType'],
   wallet_credit_consumption: ['amount', 'time', 'orderNo', 'bizType'],
+  points_daily_reminder: ['pointsAmount', 'time'],
 } as const satisfies Record<NotifyEvent, readonly string[]>;
 
 export type NotifyField = (typeof NOTIFY_EVENT_FIELDS)[NotifyEvent][number];
@@ -95,6 +97,13 @@ export type NotifyIntent =
       bizType: string;
       bizId: string;
       occurredAt: Date;
+    }
+  | {
+      type: 'points_daily_reminder';
+      userId: bigint;
+      /** 提醒时刻的积分余额（分）。 */
+      pointsFen: bigint;
+      occurredAt: Date;
     };
 
 export function eventOf(intent: NotifyIntent): NotifyEvent {
@@ -117,5 +126,7 @@ export function eventOf(intent: NotifyIntent): NotifyEvent {
         return 'wallet_credit_withdrawable';
       }
       return 'wallet_credit_consumption';
+    case 'points_daily_reminder':
+      return 'points_daily_reminder';
   }
 }

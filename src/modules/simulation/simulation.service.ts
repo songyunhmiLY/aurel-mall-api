@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ClockService } from '../../common/clock/clock.service';
+import { DailyPointsReminderService } from '../notifications/daily-points-reminder.service';
 import {
   addShanghaiDays,
   nextShanghaiDate,
@@ -143,6 +144,7 @@ export class SimulationService {
     private readonly studios: StudioEnrollmentService,
     private readonly opsTeam: OpsTeamEnrollmentService,
     private readonly redPackets: RedPacketService,
+    private readonly pointsReminder: DailyPointsReminderService,
     @Inject(SIMULATION_STORE) private readonly store: SimulationStore,
     @Inject(APP_ENV) private readonly env: AppEnv,
   ) {}
@@ -465,6 +467,10 @@ export class SimulationService {
     const settings = await this.cofounderSettings.get();
     if (settings.payoutMode === PAYOUT_PERIODIC && CLOCK_TIME_PATTERN.test(settings.schedule.time)) {
       times.add(settings.schedule.time);
+    }
+    const reminderTime = await this.pointsReminder.configuredTime();
+    if (CLOCK_TIME_PATTERN.test(reminderTime)) {
+      times.add(reminderTime);
     }
     const slots: { hour: number; minute: number }[] = [];
     for (const time of times) {

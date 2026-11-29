@@ -18,6 +18,19 @@ export const NOTIFY_SMS_SDK_APP_ID_KEY = 'notify_sms_sdk_app_id';
 export const NOTIFY_SMS_SIGN_NAME_KEY = 'notify_sms_sign_name';
 export const NOTIFY_SMS_REGION_KEY = 'notify_sms_region';
 
+/** 这个事件只走短信，不受全局推送方式影响。 */
+export const DAILY_REMINDER_EVENT = 'points_daily_reminder';
+
+/** 积分余额每日提醒。时间按上海时间 HH:mm，阈值单位是分。 */
+export const NOTIFY_DAILY_TIME_KEY = 'notify_points_daily_time';
+export const NOTIFY_DAILY_THRESHOLD_FEN_KEY = 'notify_points_daily_threshold_fen';
+/** 当天已处理标记，避免 30 秒一次的定时任务重复发送。 */
+export const NOTIFY_DAILY_LAST_DATE_KEY = 'notify_points_daily_last_date';
+export const DEFAULT_DAILY_TIME = '09:00';
+/** 1000 积分 = 100000 分。 */
+export const DEFAULT_DAILY_THRESHOLD_FEN = 100_000;
+export const DAILY_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 const EVENT_PARTS = ['enabled', 'wx_tpl', 'sms_tpl', 'page', 'slots'] as const;
 export type NotifyEventPart = (typeof EVENT_PARTS)[number];
 
@@ -37,6 +50,8 @@ export function notifySettingKeys(): string[] {
     NOTIFY_SMS_SDK_APP_ID_KEY,
     NOTIFY_SMS_SIGN_NAME_KEY,
     NOTIFY_SMS_REGION_KEY,
+    NOTIFY_DAILY_TIME_KEY,
+    NOTIFY_DAILY_THRESHOLD_FEN_KEY,
   ];
   for (const event of NOTIFY_EVENTS) {
     for (const part of EVENT_PARTS) {

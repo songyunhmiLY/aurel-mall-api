@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../../common/auth/auth.module';
 import { ClockModule } from '../../common/clock/clock.module';
+import { DailyPointsReminderService } from './daily-points-reminder.service';
 import { PrismaNotificationDirectory } from './notification-directory';
 import { NotificationDispatchService } from './notification-dispatch.service';
 import { NotificationSettingsController } from './notification-settings.controller';
@@ -18,6 +19,8 @@ import { WechatSubscribeClient } from './wechat-subscribe.client';
     WechatSubscribeClient,
     TencentSmsClient,
     NotificationDispatchService,
+    DailyPointsReminderService,
   ],
+  exports: [NotificationSettingsService, DailyPointsReminderService],
 })
 export class NotificationsModule {}

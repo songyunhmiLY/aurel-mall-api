@@ -3,6 +3,7 @@ import type { ClockService } from '../src/common/clock/clock.service';
 import type { PrismaService } from '../src/common/prisma/prisma.service';
 import type { AppEnv } from '../src/config/app-env';
 import { DueJobRunner } from '../src/jobs/due-job.runner';
+import type { DailyPointsReminderService } from '../src/modules/notifications/daily-points-reminder.service';
 import { SimulationService } from '../src/modules/simulation/simulation.service';
 import type { UsersService } from '../src/modules/users/users.service';
 import type { OrdersService } from '../src/modules/orders/orders.service';
@@ -111,6 +112,7 @@ function buildService(input: { enabled: boolean; env?: Partial<AppEnv> }) {
     {} as unknown as StudioEnrollmentService,
     {} as unknown as OpsTeamEnrollmentService,
     {} as unknown as RedPacketService,
+    { configuredTime: async () => '09:00' } as unknown as DailyPointsReminderService,
     store,
     env,
   );

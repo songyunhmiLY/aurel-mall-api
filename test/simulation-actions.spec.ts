@@ -4,6 +4,7 @@ import { verifyPassword } from '../src/common/auth/password-hasher';
 import type { PrismaService } from '../src/common/prisma/prisma.service';
 import type { AppEnv } from '../src/config/app-env';
 import { DueJobRunner } from '../src/jobs/due-job.runner';
+import type { DailyPointsReminderService } from '../src/modules/notifications/daily-points-reminder.service';
 import { SimulationService } from '../src/modules/simulation/simulation.service';
 import { COFOUNDER_SETTINGS_KEY } from '../src/modules/cofounder/cofounder.constants';
 import type { SimulationEvent, SimulationStore } from '../src/modules/simulation/simulation.types';
@@ -90,6 +91,7 @@ function buildSimulation(
     {} as unknown as StudioEnrollmentService,
     {} as unknown as OpsTeamEnrollmentService,
     stage.redPackets,
+    { configuredTime: async () => '09:00' } as unknown as DailyPointsReminderService,
     new MemoryStore(),
     env,
   );
@@ -119,6 +121,7 @@ function buildSimulationWithJobs(locked = stage4Locked()) {
     {} as unknown as StudioEnrollmentService,
     {} as unknown as OpsTeamEnrollmentService,
     stage.redPackets,
+    { configuredTime: async () => '09:00' } as unknown as DailyPointsReminderService,
     new MemoryStore(),
     env,
   );
@@ -617,16 +620,17 @@ describe('simulation actions', () => {
 
     const advanced = await service.advance({ to: '2026-01-04T05:00:00.000Z' });
 
-    // 档位 = 报单钟点 00:01 + 日末 23:59（联创默认即时发放，无额外档位）。
-    // 1/2 23:59；1/3 00:01、23:59；1/4 00:01；加目标时刻兜底，共 5 次。
+    // 档位 = 报单钟点 00:01 + 积分提醒 09:00 + 日末 23:59（联创默认即时发放，无额外档位）。
+    // 1/2 23:59；1/3 00:01、09:00、23:59；1/4 00:01、09:00；加目标时刻兜底，共 7 次。
     // 任务的真实执行耗时（stub 为毫秒级）加到仿真时钟上，但远小于档位间隔，
     // 不会把下一档顺延。
-    expect(advanced.steps).toBe(5);
+    expect(advanced.steps).toBe(7);
     expect(runnerCalls).toHaveLength(advanced.steps);
     const sorted = [...runnerCalls].sort();
     expect(runnerCalls).toEqual(sorted);
     expect(runnerCalls[0]).toBe('2026-01-02T15:59:00.000Z');
     expect(runnerCalls[1]).toBe('2026-01-02T16:01:00.000Z');
+    expect(runnerCalls).toContain('2026-01-03T01:00:00.000Z');
     expect(runnerCalls[runnerCalls.length - 1]).toBe('2026-01-04T05:00:00.000Z');
     const status = await service.status();
     expect(status.clock.override).toBe('2026-01-04T05:00:00.000Z');
@@ -641,10 +645,11 @@ describe('simulation actions', () => {
 
     await service.advance({ to: '2026-01-03T05:00:00.000Z' });
 
-    // 报单钟点改成 02:30 后，档位就在 02:30（上海）执行；任务耗时只体现在档位后的时钟上。
+    // 报单钟点改成 02:30 后，档位就在 02:30（上海）执行；积分提醒 09:00 仍是固定档位。
     expect(runnerCalls).toEqual([
       '2026-01-02T15:59:00.000Z',
       '2026-01-02T18:30:00.000Z',
+      '2026-01-03T01:00:00.000Z',
       '2026-01-03T05:00:00.000Z',
     ]);
   });
@@ -680,10 +685,11 @@ describe('simulation actions', () => {
 
     await service.advance({ to: '2026-01-03T05:00:00.000Z' });
 
-    // 联创每日 10:00（上海）= 02:00Z 成为一个档位；任务耗时毫秒级，不改变后续档位时刻。
+    // 联创每日 10:00（上海）= 02:00Z 成为一个档位；积分提醒 09:00 = 01:00Z 也在档位中。
     expect(runnerCalls).toEqual([
       '2026-01-02T15:59:00.000Z',
       '2026-01-02T16:01:00.000Z',
+      '2026-01-03T01:00:00.000Z',
       '2026-01-03T02:00:00.000Z',
       '2026-01-03T05:00:00.000Z',
     ]);

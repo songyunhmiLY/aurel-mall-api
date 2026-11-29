@@ -2,6 +2,7 @@ import type { ClockService } from '../../src/common/clock/clock.service';
 import type { PrismaService } from '../../src/common/prisma/prisma.service';
 import type { LockedRuntimeConfig } from '../../src/config/locked-runtime';
 import { DueJobRunner } from '../../src/jobs/due-job.runner';
+import type { DailyPointsReminderService } from '../../src/modules/notifications/daily-points-reminder.service';
 import { MessagesService } from '../../src/modules/messages/messages.service';
 import { OrderTimeoutService } from '../../src/modules/orders/order-timeout.service';
 import { CofounderAdminService } from '../../src/modules/cofounder/cofounder-admin.service';
@@ -176,6 +177,11 @@ export function buildStage4(locked: LockedRuntimeConfig = stage4Locked(), thresh
     gateway as unknown as WechatPayGateway,
   );
   const orderTimeouts = new OrderTimeoutService(prisma, clock, wallet, env, messages);
+  // 这些用例不覆盖每日短信提醒，保持它关闭，避免误发。
+  const pointsReminder = {
+    runDue: async () => ({ bizDate: '', eligible: 0, sent: false, reason: 'disabled' as const }),
+    configuredTime: async () => '09:00',
+  } as unknown as DailyPointsReminderService;
   const jobs = new DueJobRunner(
     filing,
     positions,
@@ -183,6 +189,7 @@ export function buildStage4(locked: LockedRuntimeConfig = stage4Locked(), thresh
     cofounderDividend,
     compensations,
     orderTimeouts,
+    pointsReminder,
   );
   const network = new NetworkAdminService(prisma, performance);
   const filingQuery = new FilingQueryService(prisma);

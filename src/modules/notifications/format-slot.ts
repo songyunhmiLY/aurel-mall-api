@@ -74,5 +74,10 @@ export function slotValues(intent: NotifyIntent, orderNo: string): Record<string
         orderNo,
         bizType: intent.bizType,
       };
+    case 'points_daily_reminder':
+      return {
+        pointsAmount: formatYuan(intent.pointsFen),
+        time,
+      };
   }
 }
