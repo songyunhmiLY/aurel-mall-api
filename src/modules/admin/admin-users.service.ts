@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { Prisma, User } from '@prisma/client';
 import { USER_STATUS_ACTIVE, USER_STATUS_DISABLED } from '../../common/auth/user-status';
 import { hashPassword } from '../../common/auth/password-hasher';
-import { isUniqueConflict } from '../../common/prisma/prisma-errors';
+import { isForeignKeyViolation, isUniqueConflict } from '../../common/prisma/prisma-errors';
 import { ClockService } from '../../common/clock/clock.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { MARKET_TREE_SLOTS } from '../rewards/trees/market-tree.constants';
@@ -295,6 +295,139 @@ export class AdminUsersService {
         seat,
       };
     });
+  }
+
+  /**
+   * 删除后台创建的空白用户（创建用户功能的反向操作）。
+   * 仅允许删除带账号密码凭据的用户（即后台创建的空白用户）；
+   * 删除前逐项检查：没有订单、没有邀请下级、市场树中无下级、
+   * 无职位/奖励台账/钱包流水/余额/提现/实名/收货地址/银行卡/支付密码/在籍身份等业务数据。
+   * 已入座且无下级时先摘除市场树席位（腾出槽位、归还上级 childCount）再删用户。
+   * 整个过程一个事务，任何一项不满足都整体回滚。
+   */
+  async deleteBlank(operatorAdminId: bigint, userId: bigint): Promise<{ deleted: true }> {
+    const now = await this.clock.now();
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.findUnique({ where: { id: userId } });
+        if (!user) {
+          throw new NotFoundException('用户不存在');
+        }
+        // 只有后台创建的空白用户才有账号密码登录凭据，普通注册用户不允许在这里删除。
+        const credential = await tx.userPasswordCredential.findUnique({ where: { userId } });
+        if (!credential) {
+          throw new BadRequestException('只能删除后台创建的空白用户');
+        }
+        await this.assertNoBusinessData(tx, userId);
+        // 已入座且无下级（assertNoBusinessData 已保证）：先摘除市场树席位。
+        const seat = await tx.marketTreeNode.findUnique({ where: { userId } });
+        if (seat) {
+          await tx.marketTreeOpenSlot.deleteMany({ where: { parentUserId: userId } });
+          await tx.marketTreeNode.delete({ where: { userId } });
+          if (seat.parentUserId !== null) {
+            await tx.marketTreeNode.update({
+              where: { userId: seat.parentUserId },
+              data: { childCount: { decrement: 1 } },
+            });
+            // 必须先删掉席位行再重建空位，否则被删节点仍会被算作已占用。
+            await this.trees.refreshOpenSlotsFor(tx, seat.parentUserId);
+          }
+        }
+        await tx.userPasswordCredential.delete({ where: { userId } });
+        await tx.userMessage.deleteMany({ where: { userId } });
+        await tx.userIdentity.deleteMany({ where: { userId } });
+        await tx.walletAccount.deleteMany({ where: { userId } });
+        await tx.inviteTreeNode.delete({ where: { userId } });
+        await tx.user.delete({ where: { id: userId } });
+        await tx.marketTreeOperation.create({
+          data: {
+            opType: 'delete-blank-user',
+            operatorAdminId,
+            sourceUserId: userId,
+            targetUserId: userId,
+            subtreeSize: 0,
+            snapshot: JSON.stringify({
+              opType: 'delete-blank-user',
+              operatorAdminId: operatorAdminId.toString(),
+              userId: userId.toString(),
+              account: credential.account,
+              nickname: user.nickname,
+              hadSeat: seat !== null,
+              seatParentUserId: seat?.parentUserId?.toString() ?? null,
+              seatSlot: seat?.slot ?? null,
+            }),
+            createdAt: now,
+          },
+        });
+      });
+    } catch (error) {
+      // 兜底：漏检的外键引用（如红包、联创流水等冷门表）也会在这里被拦下，不会误删。
+      if (isForeignKeyViolation(error)) {
+        throw new BadRequestException('该用户存在其他关联数据，不能删除');
+      }
+      throw error;
+    }
+    return { deleted: true };
+  }
+
+  /** 逐项检查空白用户身上不能残留的业务数据，任何一项命中都拒绝删除。 */
+  private async assertNoBusinessData(
+    tx: Prisma.TransactionClient,
+    userId: bigint,
+  ): Promise<void> {
+    const checks: Array<[Promise<unknown>, string]> = [
+      [tx.order.findFirst({ where: { userId } }), '该用户存在订单记录，不能删除'],
+      [
+        tx.inviteTreeNode.findFirst({ where: { parentUserId: userId } }),
+        '该用户存在邀请的下级会员，不能删除',
+      ],
+      [tx.userPosition.findFirst({ where: { userId } }), '该用户存在职位记录，不能删除'],
+      [tx.rewardLedgerEntry.findFirst({ where: { userId } }), '该用户存在奖励台账记录，不能删除'],
+      [tx.walletLedgerEntry.findFirst({ where: { userId } }), '该用户存在钱包流水，不能删除'],
+      [tx.walletHold.findFirst({ where: { userId } }), '该用户存在资金冻结记录，不能删除'],
+      [
+        tx.withdrawalApplication.findFirst({ where: { userId } }),
+        '该用户存在提现申请记录，不能删除',
+      ],
+      [
+        tx.withdrawalSettlement.findFirst({ where: { userId } }),
+        '该用户存在提现结算记录，不能删除',
+      ],
+      [tx.userKyc.findFirst({ where: { userId } }), '该用户存在实名认证记录，不能删除'],
+      [tx.userAddress.findFirst({ where: { userId } }), '该用户存在收货地址，不能删除'],
+      [tx.userBankAccount.findFirst({ where: { userId } }), '该用户存在银行卡记录，不能删除'],
+      [tx.userPaymentPassword.findUnique({ where: { userId } }), '该用户已设置支付密码，不能删除'],
+      [
+        tx.cofounderEnrollment.findFirst({ where: { userId } }),
+        '该用户存在联创在籍记录，不能删除',
+      ],
+      [tx.studioEnrollment.findFirst({ where: { userId } }), '该用户存在工作室在籍记录，不能删除'],
+      [
+        tx.opsTeamEnrollment.findFirst({ where: { userId } }),
+        '该用户存在运营团队在籍记录，不能删除',
+      ],
+      [
+        tx.positionDividendRecord.findFirst({ where: { userId } }),
+        '该用户存在职位分红记录，不能删除',
+      ],
+      [tx.redPacketSignup.findFirst({ where: { userId } }), '该用户存在红包活动记录，不能删除'],
+      [tx.redPacketClaim.findFirst({ where: { userId } }), '该用户存在红包领取记录，不能删除'],
+      [tx.redPacketPayout.findFirst({ where: { userId } }), '该用户存在红包派发记录，不能删除'],
+      [tx.startupSubOrder.findFirst({ where: { userId } }), '该用户存在创业订单明细，不能删除'],
+    ];
+    for (const [query, message] of checks) {
+      if (await query) {
+        throw new BadRequestException(message);
+      }
+    }
+    const node = await tx.marketTreeNode.findUnique({ where: { userId } });
+    if (node && node.childCount > 0) {
+      throw new BadRequestException('该用户在市场树中存在下级会员，不能删除');
+    }
+    const wallets = await tx.walletAccount.findMany({ where: { userId } });
+    if (wallets.some((wallet) => wallet.balanceFen !== 0n)) {
+      throw new BadRequestException('该用户钱包余额不为零，不能删除');
+    }
   }
 
   private async setStatus(id: bigint, status: string): Promise<AdminUserView> {

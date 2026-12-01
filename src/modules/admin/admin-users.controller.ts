@@ -53,6 +53,13 @@ export class AdminUsersController {
     return this.users.createBlank(admin.id, body);
   }
 
+  /** 删除后台创建的空白用户（无订单、无下级等校验在服务层）。 */
+  @Post(':id/delete-blank')
+  @HttpCode(200)
+  deleteBlank(@CurrentAdmin() admin: AdminPrincipal, @Param('id') id: string) {
+    return this.users.deleteBlank(admin.id, parseRouteId(id));
+  }
+
   @Post(':id/disable')
   @HttpCode(200)
   disable(@Param('id') id: string) {

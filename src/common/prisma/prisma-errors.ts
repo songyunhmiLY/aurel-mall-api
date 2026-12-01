@@ -36,3 +36,8 @@ export function isTransactionTimeout(error: unknown): boolean {
 export function isTransactionConflict(error: unknown): boolean {
   return isPrismaErrorCode(error, 'P2034');
 }
+
+/** P2003 外键约束违反。 */
+export function isForeignKeyViolation(error: unknown): boolean {
+  return isPrismaErrorCode(error, 'P2003');
+}

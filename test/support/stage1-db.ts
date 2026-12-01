@@ -408,6 +408,7 @@ export class Stage1Db {
   readonly redPacketPoolOverride = new MemoryTable([['bizDate']]);
   readonly redPacketSignup = new MemoryTable([['userId', 'bizDate']]);
   readonly redPacketPayout = new MemoryTable([['userId', 'bizDate']]);
+  readonly redPacketClaim = new MemoryTable([['userId', 'roundId']]);
   readonly cofounderEnrollment = new MemoryTable([]);
   readonly cofounderActivation = new MemoryTable([['paymentId']]);
   readonly cofounderPool = new MemoryTable([['slot']]);
@@ -580,6 +581,7 @@ export class Stage1Db {
       this.redPacketPoolOverride,
       this.redPacketSignup,
       this.redPacketPayout,
+      this.redPacketClaim,
       this.cofounderEnrollment,
       this.cofounderActivation,
       this.cofounderPool,
