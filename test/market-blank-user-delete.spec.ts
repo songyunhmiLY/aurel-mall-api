@@ -21,6 +21,18 @@ describe('admin blank user deletion', () => {
     return db.inviteTreeNode.rows.find((row) => row.userId === userId);
   }
 
+  it('marks only blank users in list and detail views', async () => {
+    const stage = buildStage2();
+    const root = await rootId(stage);
+    const inviter = await loginBuyer(stage, 'user-a', root);
+    const view = await stage.adminUsers.createBlank(1n, { inviterId: inviter.toString() });
+
+    const list = await stage.adminUsers.list({ page: 1, pageSize: 50 });
+    expect(list.items.find((item) => item.id.toString() === view.userId)?.blankUser).toBe(true);
+    expect(list.items.find((item) => item.id === inviter)?.blankUser).toBe(false);
+    expect((await stage.adminUsers.get(inviter)).blankUser).toBe(false);
+  });
+
   it('deletes an unseated blank user together with credential and invite relation', async () => {
     const stage = buildStage2();
     const root = await rootId(stage);

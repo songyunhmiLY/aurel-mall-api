@@ -79,6 +79,8 @@ export interface AdminUserView extends AdminUserStats {
   inviteCode: string | null;
   member: boolean;
   kycVerified: boolean;
+  /** 是否为后台创建的空白用户（带账号密码登录凭据），仅这类用户可被删除。 */
+  blankUser: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -460,13 +462,18 @@ export class AdminUsersService {
       return [];
     }
     const ids = users.map((user) => user.id);
-    const [kycRows, stats] = await Promise.all([
+    const [kycRows, stats, credentialRows] = await Promise.all([
       this.prisma.userKyc.findMany({
         where: { userId: { in: ids }, status: KYC_STATUS_VERIFIED },
       }),
       this.collectStats(ids, users),
+      this.prisma.userPasswordCredential.findMany({
+        where: { userId: { in: ids } },
+        select: { userId: true },
+      }),
     ]);
     const verified = new Set(kycRows.map((row) => row.userId.toString()));
+    const blankUsers = new Set(credentialRows.map((row) => row.userId.toString()));
     return users.map((user) => ({
       id: user.id,
       status: user.status,
@@ -477,6 +484,7 @@ export class AdminUsersService {
       member: user.member,
       kycVerified: verified.has(user.id.toString()),
       ...(stats.get(user.id.toString()) ?? emptyStats()),
+      blankUser: blankUsers.has(user.id.toString()),
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
     }));
