@@ -44,18 +44,13 @@ export class StorageController {
     return this.settings.clear();
   }
 
-  /** 连接测试用独立提交的凭据，不依赖已保存的配置。 */
+  /** 连接测试：提交值优先，留空的字段沿用已保存配置。 */
   @Post('settings/test')
   @HttpCode(200)
   async testSettings(@Body() body: UpdateStorageSettingsDto) {
-    const credentials = {
-      secretId: (body.secretId ?? '').trim(),
-      secretKey: (body.secretKey ?? '').trim(),
-      bucket: (body.bucket ?? '').trim(),
-      region: (body.region ?? '').trim(),
-    };
+    const credentials = await this.settings.resolveTestCredentials(body);
     if (!credentials.secretId || !credentials.secretKey || !credentials.bucket || !credentials.region) {
-      return { ok: false, message: '请先填写 SecretId、SecretKey、Bucket 和 Region' };
+      return { ok: false, message: '请先填写或保存完整的 SecretId、SecretKey、Bucket 和 Region' };
     }
     try {
       await this.cosClient.headBucket(credentials);

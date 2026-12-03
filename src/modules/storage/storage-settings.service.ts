@@ -134,6 +134,27 @@ export class StorageSettingsService {
     }
   }
 
+  /**
+   * 连接测试的凭据解析：表单里留空的字段沿用已保存配置。
+   * 密钥只显示掩码、平时不回填表单，所以已配置状态下留空是常态。
+   */
+  async resolveTestCredentials(body: {
+    secretId?: string;
+    secretKey?: string;
+    bucket?: string;
+    region?: string;
+  }): Promise<{ secretId: string; secretKey: string; bucket: string; region: string }> {
+    const raw = await this.readRaw();
+    const pick = (input: string | undefined, saved: string | null): string =>
+      (input ?? '').trim() || (saved ?? '').trim();
+    return {
+      secretId: pick(body.secretId, raw.secretId),
+      secretKey: pick(body.secretKey, raw.secretKey),
+      bucket: pick(body.bucket, raw.bucket),
+      region: pick(body.region, raw.region),
+    };
+  }
+
   /** 完整配置，供上传服务使用；未配置返回 null。 */
   async readConfig(): Promise<StorageConfig | null> {
     const raw = await this.readRaw();

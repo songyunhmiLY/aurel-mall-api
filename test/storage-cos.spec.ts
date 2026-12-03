@@ -109,6 +109,27 @@ describe('COS object storage settings and upload', () => {
     expect(cos.headCalls).toBe(1);
   });
 
+  it('resolveTestCredentials falls back to saved values for blank fields', async () => {
+    const { settings, cos } = build();
+    await settings.update(FULL_CONFIG, 1n);
+
+    // 密钥留空（页面只显示掩码），Bucket 覆盖为表单新值。
+    const credentials = await settings.resolveTestCredentials({ bucket: 'other-1250000000' });
+    expect(credentials).toEqual({
+      secretId: 'AKIDabcdefghijklmnop',
+      secretKey: 'secretKey1234567890',
+      bucket: 'other-1250000000',
+      region: 'ap-guangzhou',
+    });
+    expect(await settings.testConnection()).toEqual({ ok: true, message: '连接成功，Bucket 可访问' });
+    expect(cos.headCalls).toBe(1);
+
+    // 全新实例（未保存过配置）且表单全空：四个字段都是空串。
+    const fresh = build();
+    const blank = await fresh.settings.resolveTestCredentials({});
+    expect(Object.values(blank).every((value) => value === '')).toBe(true);
+  });
+
   it('uploads to COS with prefix/date key and returns absolute URL', async () => {
     const { settings, storage, cos } = build();
     await settings.update(FULL_CONFIG, 1n);
