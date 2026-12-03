@@ -9,8 +9,6 @@ import {
   ARTICLE_TITLE_MAX,
   BANNER_STATUSES,
   BANNER_TITLE_MAX,
-  CMS_IMAGE_MAX_BYTES,
-  CMS_IMAGE_MIMES,
   CMS_KINDS,
   CMS_STATUS_DRAFT,
   CMS_STATUS_ON,
@@ -23,6 +21,7 @@ import {
   TICKER_STATUSES,
 } from './cms.constants';
 import { sanitizeRichText } from '../../common/text/rich-text';
+import { StorageService } from '../storage/storage.service';
 
 export interface PageResult<T> {
   items: T[];
@@ -141,6 +140,7 @@ export class CmsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
+    private readonly storage: StorageService,
   ) {}
 
   async listCurrentBanners(): Promise<{ items: MemberBannerView[] }> {
@@ -417,31 +417,17 @@ export class CmsService {
     return toAdminArticle(row);
   }
 
-  /** 富文本插图上传：原图字节直接入库，返回相对地址由前端拼绝对 URL。 */
+  /**
+   * 富文本插图上传：委托统一存储服务（配置 COS 走 COS，否则回退数据库）。
+   * 返回的地址可直接写进正文（COS 为绝对 URL，数据库回退为 /api/v1/uploads/:id 相对地址）。
+   */
   async uploadImage(file: {
     mimetype: string;
     size: number;
     buffer: Buffer;
   }): Promise<AdminImageUploadView> {
-    if (!file || !Buffer.isBuffer(file.buffer)) {
-      throw new BadRequestException('请选择图片文件');
-    }
-    if (!(CMS_IMAGE_MIMES as readonly string[]).includes(file.mimetype)) {
-      throw new BadRequestException('只支持 png、jpg、gif、webp 图片');
-    }
-    if (file.size < 1 || file.size > CMS_IMAGE_MAX_BYTES) {
-      throw new BadRequestException('图片大小要在 5MB 以内');
-    }
-    const now = await this.clock.now();
-    const row = await this.prisma.cmsImage.create({
-      data: {
-        mime: file.mimetype,
-        sizeBytes: file.size,
-        data: new Uint8Array(file.buffer),
-        createdAt: now,
-      },
-    });
-    return { url: `/api/v1/uploads/${row.id}` };
+    const result = await this.storage.uploadImage(file);
+    return { url: result.url };
   }
 
   /** 公开只读供图：富文本和封面里的图片不走登录。 */

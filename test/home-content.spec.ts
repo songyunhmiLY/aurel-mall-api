@@ -9,6 +9,9 @@ import { CMS_KIND_ARTICLE, CMS_KIND_NEWS, CMS_KIND_NOTICE } from '../src/modules
 import { CmsService } from '../src/modules/cms/cms.service';
 import { HomeAdminController } from '../src/modules/cms/home-admin.controller';
 import { HomePublicController } from '../src/modules/cms/home-public.controller';
+import { CosClientPort } from '../src/modules/storage/cos.client';
+import { StorageService } from '../src/modules/storage/storage.service';
+import { StorageSettingsService } from '../src/modules/storage/storage-settings.service';
 import { buildStage1 } from './support/stage1-harness';
 
 const NOON = new Date('2026-11-13T04:00:00.000Z');
@@ -17,9 +20,26 @@ const LATER = new Date('2026-11-13T06:00:00.000Z');
 function buildCms() {
   const stage = buildStage1();
   stage.clock.current = NOON;
+  // 未配置 COS 时 StorageService 回退数据库上传，保持原有断言。
+  const cosClient: CosClientPort = {
+    putObject: async () => ({ key: '', etag: null }),
+    headBucket: async () => {},
+  };
+  const settings = new StorageSettingsService(
+    stage.db as unknown as PrismaService,
+    stage.clock as unknown as ClockService,
+    cosClient,
+  );
+  const storage = new StorageService(
+    stage.db as unknown as PrismaService,
+    stage.clock as unknown as ClockService,
+    settings,
+    cosClient,
+  );
   const cms = new CmsService(
     stage.db as unknown as PrismaService,
     stage.clock as unknown as ClockService,
+    storage,
   );
   return { ...stage, cms };
 }

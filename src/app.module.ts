@@ -23,6 +23,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { RewardsModule } from './modules/rewards/rewards.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { SimulationModule } from './modules/simulation/simulation.module';
+import { StorageModule } from './modules/storage/storage.module';
 import { UsersModule } from './modules/users/users.module';
 import { WalletModule } from './modules/wallet/wallet.module';
 
@@ -48,6 +49,7 @@ import { WalletModule } from './modules/wallet/wallet.module';
     FinanceModule,
     RewardsModule,
     SettingsModule,
+    StorageModule,
     SimulationModule,
     CofounderModule,
     CofounderPayModule,
