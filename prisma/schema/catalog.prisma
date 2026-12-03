@@ -5,8 +5,8 @@ model Product {
   zone       String   @db.VarChar(32)
   name       String   @db.VarChar(128)
   subtitle   String?  @db.VarChar(255)
-  /// 详情正文。
-  body       String?  @db.Text
+  /// 详情正文，富文本 HTML（管理端写入前已净化），纯文本旧内容兼容。
+  body       String?  @db.MediumText
   coverUrl   String?  @map("cover_url") @db.VarChar(512)
   /// 运费，单位分。没有地区费率。
   freightFen Int      @map("freight_fen")

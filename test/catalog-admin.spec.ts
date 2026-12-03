@@ -72,6 +72,41 @@ describe('catalog visibility, startup price, and admin users', () => {
     expect(mixed.total).toBe(2);
   });
 
+  it('sanitizes rich text body on create and update', async () => {
+    const { catalog } = buildStage1();
+
+    const created = await catalog.create({
+      zone: PRODUCT_ZONE_MALL,
+      name: '富文本商品',
+      freightFen: 0,
+      priceFen: 100,
+      pvFen: 100,
+      stockQuantity: 1,
+      body:
+        '<p onclick="evil()">详情<script>alert(1)</script></p>' +
+        '<img src="https://cdn.example.com/p.png" onerror="evil()"><a href="javascript:evil()">链接</a>',
+    });
+    expect(created.product.body).not.toContain('script');
+    expect(created.product.body).not.toContain('onclick');
+    expect(created.product.body).not.toContain('onerror');
+    expect(created.product.body).not.toContain('javascript:');
+    expect(created.product.body).toContain('https://cdn.example.com/p.png');
+    expect(created.product.body).toContain('详情');
+
+    const updated = await catalog.update(created.product.id, {
+      body: '<p><strong>更新后的</strong>详情</p><img src="https://cdn.example.com/q.png">',
+    });
+    expect(updated.product.body).toBe(
+      '<p><strong>更新后的</strong>详情</p><img src="https://cdn.example.com/q.png" />',
+    );
+
+    // 纯文本旧内容同样可用，且空串表示清空详情。
+    const plain = await catalog.update(created.product.id, { body: '纯文本详情' });
+    expect(plain.product.body).toBe('纯文本详情');
+    const cleared = await catalog.update(created.product.id, { body: '' });
+    expect(cleared.product.body).toBeNull();
+  });
+
   it('forces startup price to N and warns when mall PV exceeds price', async () => {
     const { catalog } = buildStage1();
     const forced = await catalog.create({

@@ -9,6 +9,7 @@ import type { MallCategory, Product, ProductImage, ProductSku, SkuStock } from '
 import type { Prisma } from '@prisma/client';
 import { ClockService } from '../../common/clock/clock.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { sanitizeRichText } from '../../common/text/rich-text';
 import type { LockedRuntimeConfig } from '../../config/locked-runtime';
 import { LOCKED_RUNTIME_CONFIG } from '../../config/tokens';
 import {
@@ -25,7 +26,8 @@ import {
 } from './catalog.constants';
 
 const MAX_IMAGES = 20;
-const MAX_BODY = 20_000;
+// 详情是富文本 HTML（含内嵌图片地址），放宽到 10 万字符；写入前会先净化。
+const MAX_BODY = 100_000;
 
 export interface CategoryBrief {
   id: bigint;
@@ -514,7 +516,7 @@ export class CatalogService {
     return {
       name,
       subtitle: optionalText(input.subtitle, '副标题', 255),
-      body: optionalText(input.body, '详情', MAX_BODY),
+      body: optionalRichText(input.body, '详情', MAX_BODY),
       coverUrl: optionalUrl(input.coverUrl, '封面'),
       imageUrls:
         input.imageUrls === undefined
@@ -654,6 +656,26 @@ function optionalText(value: string | null | undefined, label: string, max: numb
     throw new BadRequestException(`${label}不正确`);
   }
   return trimmed;
+}
+
+/** 详情按富文本处理：先净化再校验长度，纯文本旧内容不受影响。 */
+function optionalRichText(
+  value: string | null | undefined,
+  label: string,
+  max: number,
+): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const safe = sanitizeRichText(trimmed).trim();
+  if (safe.length > max) {
+    throw new BadRequestException(`${label}不正确`);
+  }
+  return safe.length === 0 ? null : safe;
 }
 
 function optionalUrl(value: string | null | undefined, label: string): string | null {
