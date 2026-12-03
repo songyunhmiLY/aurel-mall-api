@@ -130,6 +130,7 @@ export function buildStage4(locked: LockedRuntimeConfig = stage4Locked(), thresh
     settings,
     settlement,
     wechatPay,
+    { uploadShippingInfo: async (): Promise<void> => undefined } as never,
     locked,
     env,
     messages,

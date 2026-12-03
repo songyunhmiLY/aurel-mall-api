@@ -82,6 +82,7 @@ export function buildStage2(unitPriceFen = 1000) {
     settings,
     settlement,
     wechatPay,
+    { uploadShippingInfo: async (): Promise<void> => undefined } as never,
     env.locked,
     env,
     messages,

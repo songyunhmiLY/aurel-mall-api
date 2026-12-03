@@ -6,6 +6,7 @@ import { PaymentsModule } from '../payments/payments.module';
 import { RewardsModule } from '../rewards/rewards.module';
 import { SettingsModule } from '../settings/settings.module';
 import { TreesModule } from '../rewards/trees/trees.module';
+import { UsersModule } from '../users/users.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { AdminOrdersController } from './admin-orders.controller';
 import { AdminRefundsController } from './admin-refunds.controller';
@@ -29,6 +30,7 @@ import { SettlementCompensationService } from './settlement-compensation.service
     TreesModule,
     RewardsModule,
     SettingsModule,
+    UsersModule,
     forwardRef(() => PaymentsModule),
   ],
   controllers: [

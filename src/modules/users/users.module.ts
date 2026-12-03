@@ -22,6 +22,6 @@ import { WechatMiniClient } from './wechat-mini.client';
     WechatMiniClient,
     PreviewAuthEnabledGuard,
   ],
-  exports: [UsersService, KycService],
+  exports: [UsersService, KycService, WechatMiniClient],
 })
 export class UsersModule {}

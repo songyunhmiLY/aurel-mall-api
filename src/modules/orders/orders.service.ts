@@ -5,6 +5,7 @@ import {
   forwardRef,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -28,6 +29,7 @@ import { WechatPayService, type WechatPrepayView } from '../payments/wechat-pay.
 import { MESSAGE_CATEGORY_ORDER } from '../messages/message.constants';
 import { MessagesService, orderMessageLink } from '../messages/messages.service';
 import { TreesService } from '../rewards/trees/trees.service';
+import { WechatMiniClient } from '../users/wechat-mini.client';
 import { SettingsService } from '../settings/settings.service';
 import {
   HOLD_HELD,
@@ -168,10 +170,13 @@ export class OrdersService {
     private readonly settlement: OrderPaymentSettler,
     @Inject(forwardRef(() => WechatPayService))
     private readonly wechat: WechatPayService,
+    private readonly wechatMini: WechatMiniClient,
     @Inject(LOCKED_RUNTIME_CONFIG) private readonly locked: LockedRuntimeConfig,
     @Inject(APP_ENV) private readonly env: AppEnv,
     private readonly messages: MessagesService,
   ) {}
+
+  private readonly logger = new Logger(OrdersService.name);
 
   async create(userId: bigint, input: CreateOrderInput): Promise<OrderView> {
     const zone = parseZone(input.zone);
@@ -394,7 +399,84 @@ export class OrdersService {
         occurredAt: now,
       });
     });
+    // 微信要求实物电商在发货后同步物流到「发货信息管理」，未同步会限制支付能力。
+    // 上传失败不影响发货本身，记日志人工兜底。
+    void this.uploadWechatShipping(orderId, courierName, trackingNumber).catch((error) => {
+      this.logger.warn(
+        `微信发货信息上传失败 orderId=${orderId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
     return this.getAdmin(orderId);
+  }
+
+  /** 按微信支付商家单号（payNo）查用户自己的订单，供订单中心 path 跳转使用。 */
+  async getForUserByPayNo(userId: bigint, payNo: string): Promise<OrderView> {
+    const trimmed = payNo.trim();
+    if (!/^[A-Z0-9]{6,32}$/.test(trimmed)) {
+      throw new BadRequestException('订单号不正确');
+    }
+    const payment = await this.prisma.payment.findFirst({
+      where: { payNo: trimmed, userId },
+      select: { orderId: true },
+    });
+    if (!payment?.orderId) {
+      throw new NotFoundException('订单不存在');
+    }
+    return this.getForUser(userId, payment.orderId);
+  }
+
+  /**
+   * 上传发货信息到微信订单中心。用户没有微信登录身份（如后台建的白名单账号）时跳过。
+   */
+  private async uploadWechatShipping(
+    orderId: bigint,
+    courierName: string,
+    trackingNumber: string,
+  ): Promise<void> {
+    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
+    if (!order) {
+      return;
+    }
+    const [items, payment, identity] = await Promise.all([
+      this.prisma.orderItem.findMany({
+        where: { orderId: order.id },
+        select: { productName: true, quantity: true },
+      }),
+      this.prisma.payment.findFirst({
+        where: { orderId: order.id, channel: WECHAT_PAY_CHANNEL },
+        orderBy: { id: 'desc' },
+        select: { payNo: true },
+      }),
+      this.prisma.userIdentity.findFirst({
+        where: { userId: order.userId, provider: 'wechat_mini' },
+        select: { identifier: true },
+      }),
+    ]);
+    if (!payment || !identity) {
+      // 非微信渠道支付或用户无 openid，无法上传，直接跳过。
+      return;
+    }
+    const itemDesc = items
+      .map((item) => `${item.productName}×${item.quantity}`)
+      .join('；')
+      .slice(0, 80);
+    await this.wechatMini.uploadShippingInfo({
+      order_key: {
+        order_number_type: 1,
+        order_no: payment.payNo,
+      },
+      upload_time: (await this.clock.now()).toISOString(),
+      payer: { openid: identity.identifier },
+      delivery_mode: 1,
+      logistics_type: 1,
+      shipping_list: [
+        {
+          item_desc: itemDesc || order.orderNo,
+          express_company: courierName,
+          express_no: trackingNumber,
+        },
+      ],
+    });
   }
 
   private async prepareSplit(tx: Tx, order: Order, now: Date): Promise<void> {

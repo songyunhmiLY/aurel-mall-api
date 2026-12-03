@@ -204,6 +204,7 @@ export function buildIntHarness(databaseUrl: string) {
     settings,
     settlement,
     wechatPay,
+    { uploadShippingInfo: async (): Promise<void> => undefined } as never,
     env.locked,
     env,
     messages,

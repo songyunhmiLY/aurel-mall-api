@@ -55,6 +55,23 @@ export class WechatMiniClient {
     return phone;
   }
 
+  /**
+   * 上传发货信息到微信「发货信息管理」（小程序订单中心）。
+   * 实物电商发货后必须同步，否则微信会限制小程序支付能力。
+   * payload 结构见微信文档 wxa/sec/order/upload_shipping_info。
+   */
+  async uploadShippingInfo(payload: Record<string, unknown>): Promise<void> {
+    const accessToken = await this.fetchAccessToken();
+    const url = new URL('https://api.weixin.qq.com/wxa/sec/order/upload_shipping_info');
+    url.searchParams.set('access_token', accessToken);
+    const body = await this.request(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    assertOk(body, new BadGatewayException('微信发货信息上传失败'));
+  }
+
   private async fetchAccessToken(): Promise<string> {
     const { appId, appSecret } = this.credentials();
     const url = new URL('https://api.weixin.qq.com/cgi-bin/token');

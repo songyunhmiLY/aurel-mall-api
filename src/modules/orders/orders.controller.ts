@@ -21,6 +21,12 @@ export class OrdersController {
     return this.orders.listForUser(user.id, parsePage(page), parsePageSize(pageSize));
   }
 
+  /** 微信订单中心 path 占位符替换成 out_trade_no（payNo），按商家单号查订单。 */
+  @Get('by-pay-no/:payNo')
+  detailByPayNo(@CurrentUser() user: UserPrincipal, @Param('payNo') payNo: string) {
+    return this.orders.getForUserByPayNo(user.id, payNo);
+  }
+
   @Get(':id')
   detail(@CurrentUser() user: UserPrincipal, @Param('id') id: string) {
     return this.orders.getForUser(user.id, parseRouteId(id));
