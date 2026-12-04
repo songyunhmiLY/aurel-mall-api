@@ -9,12 +9,13 @@ import { InviterController } from './inviter.controller';
 import { KycController } from './kyc.controller';
 import { KycService } from './kyc.service';
 import { PreviewAuthEnabledGuard } from './preview-auth.guard';
+import { ProfileController } from './profile.controller';
 import { UsersService } from './users.service';
 import { WechatMiniClient } from './wechat-mini.client';
 
 @Module({
   imports: [AuthModule, ClockModule, SettingsModule],
-  controllers: [AuthController, InviterController, KycController, AddressesController],
+  controllers: [AuthController, InviterController, ProfileController, KycController, AddressesController],
   providers: [
     UsersService,
     KycService,

@@ -226,6 +226,24 @@ export class UsersService implements OnModuleInit {
     return user?.member === true;
   }
 
+  /** 更新昵称。配合小程序 input type=nickname 微信昵称快速填入。 */
+  async updateProfile(userId: bigint, nickname: string): Promise<{ nickname: string }> {
+    const trimmed = nickname.trim();
+    if (trimmed.length < 1 || trimmed.length > 32) {
+      throw new BadRequestException('昵称长度需在 1~32 个字符之间');
+    }
+    const user = await this.requireActiveUser(userId);
+    if (user.nickname === trimmed) {
+      return { nickname: trimmed };
+    }
+    const now = await this.clock.now();
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { nickname: trimmed, updatedAt: now },
+    });
+    return { nickname: trimmed };
+  }
+
   async loginWithMiniProgram(code: string): Promise<UserSessionResult> {
     const trimmed = code.trim();
     if (trimmed.length < 1 || trimmed.length > 128) {
