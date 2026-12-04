@@ -4,6 +4,7 @@ import { MiniProgramTokenGuard } from '../../common/auth/mini-program-token.guar
 import type { UserPrincipal } from '../../common/auth/user-principal';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { MiniLoginDto } from './dto/mini-login.dto';
+import { MiniLoginPhoneDto } from './dto/mini-login-phone.dto';
 import { MiniPhoneDto } from './dto/mini-phone.dto';
 import { PasswordLoginDto } from './dto/password-login.dto';
 import { PreviewLoginDto } from './dto/preview-login.dto';
@@ -19,6 +20,14 @@ export class AuthController {
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   miniLogin(@Body() body: MiniLoginDto) {
     return this.users.loginWithMiniProgram(body.code);
+  }
+
+  /** 一键登录/注册：登录 code + 手机号 code 同一次点按提交，手机号必填。 */
+  @Post('mini/login-phone')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  miniLoginPhone(@Body() body: MiniLoginPhoneDto) {
+    return this.users.loginOrRegisterWithPhone(body.code, body.phoneCode, body.nickname);
   }
 
   @Post('preview/login')

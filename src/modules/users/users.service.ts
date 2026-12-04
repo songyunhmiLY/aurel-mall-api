@@ -27,6 +27,9 @@ import {
 import { SettingsService } from '../settings/settings.service';
 import { WechatMiniClient } from './wechat-mini.client';
 
+/** 微信注册用户的默认昵称；getUserProfile 已废弃，真实昵称靠 input type=nickname 快速填入。 */
+const DEFAULT_MINI_NICKNAME = '微信用户';
+
 export interface UserSessionView {
   id: bigint;
   nickname: string;
@@ -268,9 +271,94 @@ export class UsersService implements OnModuleInit {
         const created = await tx.user.create({
           data: {
             status: USER_STATUS_ACTIVE,
-            nickname: '微信用户',
+            nickname: DEFAULT_MINI_NICKNAME,
             avatarUrl: null,
             phone: null,
+            inviteCode: null,
+            member: false,
+            seated: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        await tx.userIdentity.create({
+          data: {
+            userId: created.id,
+            provider: IDENTITY_PROVIDERS.wechatMini,
+            identifier: session.openid,
+            unionId: session.unionid,
+            createdAt: now,
+          },
+        });
+        return created;
+      });
+      return this.issue(user);
+    } catch (error) {
+      if (!isUniqueConflict(error)) {
+        throw error;
+      }
+      const raced = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, session.openid);
+      if (!raced) {
+        throw error;
+      }
+      const user = await this.requireActiveUser(raced.userId);
+      return this.issue(user);
+    }
+  }
+
+  /**
+   * 小程序一键登录/注册：登录 code 与手机号 code 在同一次点按中提交。
+   * 手机号必填（未绑定手机号不允许登录或注册）；新用户直接带手机号与昵称创建。
+   */
+  async loginOrRegisterWithPhone(
+    code: string,
+    phoneCode: string,
+    nickname?: string,
+  ): Promise<UserSessionResult> {
+    const trimmed = code.trim();
+    if (trimmed.length < 1 || trimmed.length > 128) {
+      throw new BadRequestException('登录码不正确');
+    }
+    const trimmedPhoneCode = phoneCode.trim();
+    if (trimmedPhoneCode.length < 1 || trimmedPhoneCode.length > 256) {
+      throw new BadRequestException('手机号凭证不正确');
+    }
+    const session = await this.wechat.exchangeLoginCode(trimmed);
+    const phone = await this.wechat.exchangePhoneCode(trimmedPhoneCode);
+    const nicknameDraft = nickname?.trim();
+    const identity = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, session.openid);
+    if (identity) {
+      let user = await this.requireActiveUser(identity.userId);
+      if (session.unionid && identity.unionId !== session.unionid) {
+        await this.prisma.userIdentity.update({
+          where: { id: identity.id },
+          data: { unionId: session.unionid },
+        });
+      }
+      // 补绑/更新手机号；昵称只在用户还是默认「微信用户」时采纳快速填入值，
+      // 避免把用户自定义过的昵称覆盖掉。
+      const updates: { phone?: string; nickname?: string; updatedAt?: Date } = {};
+      if (user.phone !== phone) {
+        updates.phone = phone;
+      }
+      if (nicknameDraft && user.nickname === DEFAULT_MINI_NICKNAME && nicknameDraft !== DEFAULT_MINI_NICKNAME) {
+        updates.nickname = nicknameDraft;
+      }
+      if (Object.keys(updates).length > 0) {
+        updates.updatedAt = await this.clock.now();
+        user = await this.prisma.user.update({ where: { id: user.id }, data: updates });
+      }
+      return this.issue(user);
+    }
+    const now = await this.clock.now();
+    try {
+      const user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            status: USER_STATUS_ACTIVE,
+            nickname: nicknameDraft || DEFAULT_MINI_NICKNAME,
+            avatarUrl: null,
+            phone,
             inviteCode: null,
             member: false,
             seated: false,

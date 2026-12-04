@@ -157,3 +157,45 @@ describe('mini program login and preview auth', () => {
     expect(db.user.rows.filter((row) => row.inviteCode === 'ROOT')).toHaveLength(0);
   });
 });
+
+describe('one-tap login with phone', () => {
+  it('creates a user with phone and nickname, then reuses the account and updates phone on later logins', async () => {
+    const { db, users, wechat } = buildStage1();
+    wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
+    wechat.phones.set('phone-a', '13800000001');
+
+    const first = await users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三');
+    expect(first.user.phone).toBe('13800000001');
+    expect(first.user.nickname).toBe('张三');
+    const created = db.user.rows.find((row) => row.id === first.user.id);
+    expect(created?.phone).toBe('13800000001');
+
+    // 再次登录：同一账号，号码变化则跟随更新，自定义昵称不被覆盖。
+    wechat.phones.set('phone-b', '13900000002');
+    const second = await users.loginOrRegisterWithPhone('code-a', 'phone-b', '李四');
+    expect(second.user.id).toBe(first.user.id);
+    expect(second.user.phone).toBe('13900000002');
+    expect(second.user.nickname).toBe('张三');
+
+    // 默认昵称用户会在一键登录时采纳快速填入的昵称。
+    wechat.logins.set('code-c', { openid: 'openid-c', unionid: null });
+    wechat.phones.set('phone-c', '13700000003');
+    const third = await users.loginOrRegisterWithPhone('code-c', 'phone-c');
+    expect(third.user.nickname).toBe('微信用户');
+    const fourth = await users.loginOrRegisterWithPhone('code-c', 'phone-c', '王五');
+    expect(fourth.user.id).toBe(third.user.id);
+    expect(fourth.user.nickname).toBe('王五');
+  });
+
+  it('requires a valid phone code and rejects unknown login codes', async () => {
+    const { users, wechat } = buildStage1();
+    wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
+    await expect(users.loginOrRegisterWithPhone('code-a', 'missing-phone')).rejects.toThrow(
+      '微信手机号获取失败',
+    );
+    await expect(users.loginOrRegisterWithPhone('unknown', 'phone-x')).rejects.toThrow(
+      '微信登录失败',
+    );
+    await expect(users.loginOrRegisterWithPhone('', '')).rejects.toThrow('登录码不正确');
+  });
+});
