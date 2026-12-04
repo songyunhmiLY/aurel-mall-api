@@ -74,3 +74,14 @@ export function isWalletType(value: string): value is WalletType {
 export function isWithdrawalDisplaySource(value: string): value is WithdrawalDisplaySourceCode {
   return (WITHDRAWAL_DISPLAY_SOURCES as readonly string[]).includes(value);
 }
+
+/** 后台调账。钱包流水 bizType=admin_adjust、bizId=调账单号。 */
+export const LEDGER_ADMIN_ADJUST = 'admin_adjust';
+/** 调账联动的线下现金收付。现金流水 bizType=wallet_adjust、bizId=调账单号。 */
+export const CASH_WALLET_ADJUST = 'wallet_adjust';
+
+/** 调账现金联动方向：不涉及 / 收到该用户线下现金 / 向该用户线下转出现金。 */
+export const ADJUST_CASH_NONE = 'none';
+export const ADJUST_CASH_INFLOW = 'inflow';
+export const ADJUST_CASH_OUTFLOW = 'outflow';
+export const ADJUST_CASH_DIRECTIONS = [ADJUST_CASH_NONE, ADJUST_CASH_INFLOW, ADJUST_CASH_OUTFLOW] as const;

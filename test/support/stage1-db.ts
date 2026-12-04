@@ -382,6 +382,8 @@ export class Stage1Db {
   readonly withdrawalSettlement = new MemoryTable([['applicationId']]);
   readonly withdrawalDisplaySource = new MemoryTable([['sourceCode']]);
   readonly cashLedgerEntry = new MemoryTable([]);
+  readonly adminWalletAdjustment = new MemoryTable([]);
+  readonly adminUser = new MemoryTable([['username']]);
   readonly orderRefund = new MemoryTable([['wechatRefundNo']]);
   readonly settlementCompensation = new MemoryTable([['orderId']]);
   readonly userMessage = new MemoryTable([]);
@@ -561,6 +563,8 @@ export class Stage1Db {
       this.withdrawalSettlement,
       this.withdrawalDisplaySource,
       this.cashLedgerEntry,
+      this.adminWalletAdjustment,
+      this.adminUser,
       this.orderRefund,
       this.settlementCompensation,
       this.rewardLedgerEntry,

@@ -196,7 +196,7 @@ export function buildStage4(locked: LockedRuntimeConfig = stage4Locked(), thresh
   const network = new NetworkAdminService(prisma, performance);
   const filingQuery = new FilingQueryService(prisma);
   const awardAdmin = new AwardAdminService(prisma);
-  const walletAdmin = new WalletAdminService(prisma, wallet);
+  const walletAdmin = new WalletAdminService(prisma, wallet, cash, clock);
   return {
     ...stage1,
     env,

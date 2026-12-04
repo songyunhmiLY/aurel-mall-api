@@ -155,3 +155,27 @@ model CashLedgerEntry {
   @@index([occurredAt], map: "cash_ledger_occurred_idx")
   @@map("cash_ledger_entries")
 }
+
+/// 后台调账单：运营手工调整用户积分/消费账户（可加可扣）。
+/// 钱包流水以 bizType=admin_adjust、bizId=调账单号 关联；
+/// 若涉及真实现金收付（收到/向用户转出现金），另记一条现金流水（bizType=wallet_adjust）。
+model AdminWalletAdjustment {
+  id              BigInt   @id @default(autoincrement())
+  userId          BigInt   @map("user_id")
+  walletType      String   @map("wallet_type") @db.VarChar(32)
+  /// credit=加款 debit=扣款
+  direction       String   @db.VarChar(16)
+  amountFen       BigInt   @map("amount_fen")
+  /// 必填备注，审计与客服核对都用它。
+  remark          String   @db.VarChar(255)
+  /// 现金联动：none=不涉及现金；inflow=收到该用户现金转账；outflow=向该用户转出现金。
+  cashDirection   String   @default("none") @map("cash_direction") @db.VarChar(16)
+  /// 联动的现金金额（分）。不涉及现金时为 0。
+  cashAmountFen   BigInt   @default(0) @map("cash_amount_fen")
+  operatorAdminId BigInt   @map("operator_admin_id")
+  createdAt       DateTime @map("created_at") @db.DateTime(3)
+
+  @@index([userId, createdAt], map: "admin_wallet_adjustment_user_occurred_idx")
+  @@index([cashDirection, createdAt], map: "admin_wallet_adjustment_cash_idx")
+  @@map("admin_wallet_adjustments")
+}
