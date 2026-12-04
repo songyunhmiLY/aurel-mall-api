@@ -7,6 +7,7 @@ import {
   CASH_INFLOW,
   CASH_ORDER_WECHAT,
   CASH_OUTFLOW,
+  CASH_WALLET_ADJUST,
   WITHDRAWAL_PENDING,
 } from '../wallet/wallet.constants';
 
@@ -43,6 +44,8 @@ export interface CashLedgerRow {
   amountFen: string;
   bizType: string;
   bizId: string;
+  /** 调账类流水附带调账单备注，其余为空。 */
+  remark: string | null;
   occurredAt: string;
 }
 
@@ -190,6 +193,21 @@ export class FinanceService {
         take: input.pageSize,
       }),
     ]);
+    // 调账类流水按关联单号（调账单 id）批量取备注。
+    const adjustIds = rows
+      .filter((row) => row.bizType === CASH_WALLET_ADJUST)
+      .map((row) => BigInt(row.bizId))
+      .filter((id) => id > 0n);
+    const remarks = new Map<string, string>();
+    if (adjustIds.length > 0) {
+      const adjustRows = await this.prisma.adminWalletAdjustment.findMany({
+        where: { id: { in: adjustIds } },
+        select: { id: true, remark: true },
+      });
+      for (const item of adjustRows) {
+        remarks.set(item.id.toString(), item.remark);
+      }
+    }
     return {
       range: { from: range.from.toISOString(), to: range.to.toISOString() },
       rows: rows.map((row) => ({
@@ -198,6 +216,7 @@ export class FinanceService {
         amountFen: row.amountFen.toString(),
         bizType: row.bizType,
         bizId: row.bizId,
+        remark: remarks.get(row.bizId) ?? null,
         occurredAt: row.occurredAt.toISOString(),
       })),
       total,
