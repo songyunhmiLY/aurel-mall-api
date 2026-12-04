@@ -1,4 +1,4 @@
-import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class AdjustWalletDto {
   /** 只允许积分或消费账户。可提现账户涉及打款，不走调账。 */
@@ -9,10 +9,8 @@ export class AdjustWalletDto {
   @IsIn(['credit', 'debit'], { message: '方向不正确' })
   direction!: string;
 
-  /** 金额（分），十进制整数字符串，避免浮点误差。 */
-  @IsString()
-  @IsInt({ message: '金额不正确' })
-  @Min(1, { message: '金额必须大于 0' })
+  /** 金额（分），正整数字符串，避免浮点误差。 */
+  @Matches(/^[1-9]\d{0,18}$/, { message: '金额必须大于 0' })
   amountFen!: string;
 
   @IsString()
@@ -24,10 +22,8 @@ export class AdjustWalletDto {
   @IsIn(['none', 'inflow', 'outflow'], { message: '现金方向不正确' })
   cashDirection!: string;
 
-  /** 联动的现金金额（分），十进制整数字符串。涉及现金时必填且大于 0。 */
+  /** 联动的现金金额（分），正整数字符串。涉及现金时必填且大于 0。 */
   @IsOptional()
-  @IsString()
-  @IsInt({ message: '现金金额不正确' })
-  @Min(1, { message: '现金金额必须大于 0' })
+  @Matches(/^[1-9]\d{0,18}$/, { message: '现金金额必须大于 0' })
   cashAmountFen?: string;
 }
