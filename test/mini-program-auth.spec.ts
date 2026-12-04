@@ -159,43 +159,76 @@ describe('mini program login and preview auth', () => {
 });
 
 describe('one-tap login with phone', () => {
-  it('creates a user with phone and nickname, then reuses the account and updates phone on later logins', async () => {
+  it('creates a user with phone, nickname and inviter, then reuses the account and updates phone on later logins', async () => {
     const { db, users, wechat } = buildStage1();
+    await users.onModuleInit();
+    const root = db.user.rows.find((row) => row.inviteCode === ROOT_INVITE_CODE);
+    if (!root) {
+      throw new Error('missing root');
+    }
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
     wechat.phones.set('phone-a', '13800000001');
 
-    const first = await users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三');
+    const first = await users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三', ROOT_INVITE_CODE);
     expect(first.user.phone).toBe('13800000001');
     expect(first.user.nickname).toBe('张三');
     const created = db.user.rows.find((row) => row.id === first.user.id);
     expect(created?.phone).toBe('13800000001');
+    // 注册即绑定邀请关系。
+    const invite = db.inviteTreeNode.rows.find((row) => row.userId === first.user.id);
+    expect(invite?.parentUserId).toBe(root.id);
 
-    // 再次登录：同一账号，号码变化则跟随更新，自定义昵称不被覆盖。
+    // 再次登录：同一账号，号码变化则跟随更新，自定义昵称不被覆盖，邀请码被忽略。
     wechat.phones.set('phone-b', '13900000002');
     const second = await users.loginOrRegisterWithPhone('code-a', 'phone-b', '李四');
     expect(second.user.id).toBe(first.user.id);
     expect(second.user.phone).toBe('13900000002');
     expect(second.user.nickname).toBe('张三');
+    expect(db.inviteTreeNode.rows.filter((row) => row.userId === first.user.id)).toHaveLength(1);
 
     // 默认昵称用户会在一键登录时采纳快速填入的昵称。
     wechat.logins.set('code-c', { openid: 'openid-c', unionid: null });
     wechat.phones.set('phone-c', '13700000003');
-    const third = await users.loginOrRegisterWithPhone('code-c', 'phone-c');
+    const third = await users.loginOrRegisterWithPhone('code-c', 'phone-c', undefined, ROOT_INVITE_CODE);
     expect(third.user.nickname).toBe('微信用户');
     const fourth = await users.loginOrRegisterWithPhone('code-c', 'phone-c', '王五');
     expect(fourth.user.id).toBe(third.user.id);
     expect(fourth.user.nickname).toBe('王五');
   });
 
+  it('requires a valid invite code to register a new user', async () => {
+    const { db, users, wechat } = buildStage1();
+    await users.onModuleInit();
+    wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
+    wechat.phones.set('phone-a', '13800000001');
+
+    await expect(users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三')).rejects.toThrow(
+      '请填写 6 位数字邀请码完成注册',
+    );
+    await expect(users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三', '999999')).rejects.toThrow(
+      '邀请码不正确',
+    );
+    // 失败后不留任何半成品账号。
+    expect(db.user.rows.filter((row) => row.phone === '13800000001')).toHaveLength(0);
+    expect(db.userIdentity.rows).toHaveLength(1); // 仅根账户（无微信身份）
+
+    // 有效邀请码可正常注册。
+    const session = await users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三', ROOT_INVITE_CODE);
+    expect(db.user.rows.find((row) => row.id === session.user.id)?.phone).toBe('13800000001');
+  });
+
   it('requires a valid phone code and rejects unknown login codes', async () => {
     const { users, wechat } = buildStage1();
+    await users.onModuleInit();
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
-    await expect(users.loginOrRegisterWithPhone('code-a', 'missing-phone')).rejects.toThrow(
+    await expect(users.loginOrRegisterWithPhone('code-a', 'missing-phone', undefined, ROOT_INVITE_CODE)).rejects.toThrow(
       '微信手机号获取失败',
     );
-    await expect(users.loginOrRegisterWithPhone('unknown', 'phone-x')).rejects.toThrow(
+    await expect(users.loginOrRegisterWithPhone('unknown', 'phone-x', undefined, ROOT_INVITE_CODE)).rejects.toThrow(
       '微信登录失败',
     );
-    await expect(users.loginOrRegisterWithPhone('', '')).rejects.toThrow('登录码不正确');
+    await expect(users.loginOrRegisterWithPhone('', '', undefined, ROOT_INVITE_CODE)).rejects.toThrow(
+      '登录码不正确',
+    );
   });
 });

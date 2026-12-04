@@ -20,4 +20,10 @@ export class MiniLoginPhoneDto {
   @IsString()
   @Matches(/^\S{1,32}$/s, { message: '昵称格式不正确' })
   nickname?: string;
+
+  /** 邀请码：新用户注册必填；已注册用户登录时忽略。 */
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  inviteCode?: string;
 }

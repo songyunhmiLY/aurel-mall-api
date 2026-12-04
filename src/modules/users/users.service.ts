@@ -8,7 +8,7 @@ import {
   OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { User, UserIdentity } from '@prisma/client';
+import type { Prisma, User, UserIdentity } from '@prisma/client';
 import { MiniProgramTokenService } from '../../common/auth/mini-program-token.service';
 import { hashPassword, verifyPassword } from '../../common/auth/password-hasher';
 import { USER_STATUS_ACTIVE } from '../../common/auth/user-status';
@@ -174,53 +174,66 @@ export class UsersService implements OnModuleInit {
     }
     const now = await this.clock.now();
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        const user = await tx.user.findUnique({ where: { id: userId } });
-        if (!user || user.status !== USER_STATUS_ACTIVE) {
-          throw new UnauthorizedException('登录已失效');
-        }
-        const existing = await tx.inviteTreeNode.findUnique({ where: { userId } });
-        if (existing) {
-          throw new ConflictException('邀请关系已存在');
-        }
-        const inviter = await tx.user.findFirst({ where: { inviteCode: code } });
-        if (!inviter) {
-          throw new BadRequestException('邀请码不正确');
-        }
-        if (inviter.id === userId) {
-          throw new BadRequestException('不能填写自己的邀请码');
-        }
-        if (!inviter.member) {
-          throw new BadRequestException('非会员不能作为邀请人');
-        }
-        if (inviter.status !== USER_STATUS_ACTIVE) {
-          throw new BadRequestException('邀请人已停用');
-        }
-        const parent = await tx.inviteTreeNode.findUnique({ where: { userId: inviter.id } });
-        if (!parent) {
-          throw new BadRequestException('邀请码不正确');
-        }
-        const path = `${parent.path}${userId.toString()}/`;
-        if (path.length > 2048) {
-          throw new BadRequestException('邀请码不正确');
-        }
-        await tx.inviteTreeNode.create({
-          data: {
-            userId,
-            parentUserId: inviter.id,
-            depth: parent.depth + 1,
-            path,
-            joinedAt: now,
-          },
-        });
-        return { inviteCode: code, inviterId: inviter.id };
-      });
+      return await this.prisma.$transaction(async (tx) =>
+        this.bindInviterInTx(tx, userId, code, now),
+      );
     } catch (error) {
       if (isUniqueConflict(error)) {
         throw new ConflictException('邀请关系已存在');
       }
       throw error;
     }
+  }
+
+  /** 校验并建立邀请关系（调用方事务内）。bindInviter 与一键登录注册共用。 */
+  private async bindInviterInTx(
+    tx: Prisma.TransactionClient,
+    userId: bigint,
+    code: string,
+    now: Date,
+  ): Promise<{
+    inviteCode: string;
+    inviterId: bigint;
+  }> {
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    if (!user || user.status !== USER_STATUS_ACTIVE) {
+      throw new UnauthorizedException('登录已失效');
+    }
+    const existing = await tx.inviteTreeNode.findUnique({ where: { userId } });
+    if (existing) {
+      throw new ConflictException('邀请关系已存在');
+    }
+    const inviter = await tx.user.findFirst({ where: { inviteCode: code } });
+    if (!inviter) {
+      throw new BadRequestException('邀请码不正确');
+    }
+    if (inviter.id === userId) {
+      throw new BadRequestException('不能填写自己的邀请码');
+    }
+    if (!inviter.member) {
+      throw new BadRequestException('非会员不能作为邀请人');
+    }
+    if (inviter.status !== USER_STATUS_ACTIVE) {
+      throw new BadRequestException('邀请人已停用');
+    }
+    const parent = await tx.inviteTreeNode.findUnique({ where: { userId: inviter.id } });
+    if (!parent) {
+      throw new BadRequestException('邀请码不正确');
+    }
+    const path = `${parent.path}${userId.toString()}/`;
+    if (path.length > 2048) {
+      throw new BadRequestException('邀请码不正确');
+    }
+    await tx.inviteTreeNode.create({
+      data: {
+        userId,
+        parentUserId: inviter.id,
+        depth: parent.depth + 1,
+        path,
+        joinedAt: now,
+      },
+    });
+    return { inviteCode: code, inviterId: inviter.id };
   }
 
   /** 读用户行上的会员标记。入座时会把它和 seated 一起写成 true。 */
@@ -308,12 +321,15 @@ export class UsersService implements OnModuleInit {
 
   /**
    * 小程序一键登录/注册：登录 code 与手机号 code 在同一次点按中提交。
-   * 手机号必填（未绑定手机号不允许登录或注册）；新用户直接带手机号与昵称创建。
+   * 手机号必填（未绑定手机号不允许登录或注册）。
+   * 新用户必须携带有效邀请码，建号与邀请关系在同一事务内完成；
+   * 已注册用户登录时忽略邀请码。
    */
   async loginOrRegisterWithPhone(
     code: string,
     phoneCode: string,
     nickname?: string,
+    inviteCode?: string,
   ): Promise<UserSessionResult> {
     const trimmed = code.trim();
     if (trimmed.length < 1 || trimmed.length > 128) {
@@ -350,6 +366,11 @@ export class UsersService implements OnModuleInit {
       }
       return this.issue(user);
     }
+    // 新用户注册：邀请码必填且必须有效，与建号同一事务，任何一步失败整体回滚。
+    const invite = inviteCode?.trim() ?? '';
+    if (!/^\d{6}$/.test(invite)) {
+      throw new BadRequestException('请填写 6 位数字邀请码完成注册');
+    }
     const now = await this.clock.now();
     try {
       const user = await this.prisma.$transaction(async (tx) => {
@@ -375,19 +396,19 @@ export class UsersService implements OnModuleInit {
             createdAt: now,
           },
         });
+        await this.bindInviterInTx(tx, created.id, invite, now);
         return created;
       });
       return this.issue(user);
     } catch (error) {
-      if (!isUniqueConflict(error)) {
-        throw error;
+      if (isUniqueConflict(error)) {
+        const raced = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, session.openid);
+        if (raced) {
+          const user = await this.requireActiveUser(raced.userId);
+          return this.issue(user);
+        }
       }
-      const raced = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, session.openid);
-      if (!raced) {
-        throw error;
-      }
-      const user = await this.requireActiveUser(raced.userId);
-      return this.issue(user);
+      throw error;
     }
   }
 

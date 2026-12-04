@@ -22,12 +22,17 @@ export class AuthController {
     return this.users.loginWithMiniProgram(body.code);
   }
 
-  /** 一键登录/注册：登录 code + 手机号 code 同一次点按提交，手机号必填。 */
+  /** 一键登录/注册：登录 code + 手机号 code 同一次点按提交，手机号必填，新用户邀请码必填。 */
   @Post('mini/login-phone')
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   miniLoginPhone(@Body() body: MiniLoginPhoneDto) {
-    return this.users.loginOrRegisterWithPhone(body.code, body.phoneCode, body.nickname);
+    return this.users.loginOrRegisterWithPhone(
+      body.code,
+      body.phoneCode,
+      body.nickname,
+      body.inviteCode,
+    );
   }
 
   @Post('preview/login')
