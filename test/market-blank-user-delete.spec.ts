@@ -59,30 +59,49 @@ describe('admin blank user deletion', () => {
   it('deletes a seated childless blank user and frees the slot', async () => {
     const stage = buildStage2();
     const root = await rootId(stage);
+    // 前两层（depth 1/2）受保护，可删除的席位必须挂在第 3 层：a(1) → b(2) → 空白(3)。
     const a = await loginBuyer(stage, 'user-a', root);
     graftMarket(stage.db, a, root, at(1));
+    const b = await loginBuyer(stage, 'user-b', a);
+    graftMarket(stage.db, b, a, at(2));
     const view = await stage.adminUsers.createBlank(1n, {
-      inviterId: a.toString(),
-      seatTargetUserId: a.toString(),
+      inviterId: b.toString(),
+      seatTargetUserId: b.toString(),
     });
     const userId = BigInt(view.userId);
     expect(marketNode(stage.db, userId)).not.toBeNull();
-    expect(stage.db.marketTreeOpenSlot.rows.filter((row) => row.parentUserId === a)).toHaveLength(2);
+    expect(stage.db.marketTreeOpenSlot.rows.filter((row) => row.parentUserId === b)).toHaveLength(2);
 
     await stage.adminUsers.deleteBlank(9n, userId);
 
     expect(marketNode(stage.db, userId)).toBeNull();
     expect(inviteOf(stage.db, userId)).toBeUndefined();
-    const parent = marketNode(stage.db, a)!;
+    const parent = marketNode(stage.db, b)!;
     expect(Number(parent.childCount)).toBe(0);
-    const openSlots = stage.db.marketTreeOpenSlot.rows.filter((row) => row.parentUserId === a);
+    const openSlots = stage.db.marketTreeOpenSlot.rows.filter((row) => row.parentUserId === b);
     expect(openSlots).toHaveLength(3);
     expect(openSlots.every((row) => Number(row.openCount) === 3)).toBe(true);
     const audit = stage.db.marketTreeOperation.rows.at(-1)!;
     expect(audit.opType).toBe('delete-blank-user');
     const snapshot = JSON.parse(String(audit.snapshot));
     expect(snapshot.hadSeat).toBe(true);
-    expect(snapshot.seatParentUserId).toBe(a.toString());
+    expect(snapshot.seatParentUserId).toBe(b.toString());
+  });
+
+  it('rejects a blank user seated in the first two market levels', async () => {
+    const stage = buildStage2();
+    const root = await rootId(stage);
+    const a = await loginBuyer(stage, 'user-a', root);
+    graftMarket(stage.db, a, root, at(1));
+    const view = await stage.adminUsers.createBlank(1n, {
+      inviterId: a.toString(),
+      seatTargetUserId: a.toString(),
+    });
+
+    await expect(stage.adminUsers.deleteBlank(9n, BigInt(view.userId))).rejects.toThrow(
+      /市场树前两层的用户受保护/,
+    );
+    expect(marketNode(stage.db, BigInt(view.userId))).not.toBeNull();
   });
 
   it('rejects a blank user with invited children', async () => {
@@ -118,14 +137,17 @@ describe('admin blank user deletion', () => {
   it('rejects a seated blank user whose market node has children', async () => {
     const stage = buildStage2();
     const root = await rootId(stage);
+    // 席位挂到第 3 层，避开「前两层受保护」的校验，专门命中「存在下级」这一条。
     const a = await loginBuyer(stage, 'user-a', root);
     graftMarket(stage.db, a, root, at(1));
+    const b = await loginBuyer(stage, 'user-b', a);
+    graftMarket(stage.db, b, a, at(2));
     const first = await stage.adminUsers.createBlank(1n, {
-      inviterId: a.toString(),
-      seatTargetUserId: a.toString(),
+      inviterId: b.toString(),
+      seatTargetUserId: b.toString(),
     });
     // 下级只挂在市场树上，不建立邀请关系，专门命中「市场树中存在下级」这一条校验。
-    const marketChild = await stage.adminUsers.createBlank(1n, { inviterId: a.toString() });
+    const marketChild = await stage.adminUsers.createBlank(1n, { inviterId: b.toString() });
     await stage.db.$transaction((tx) =>
       stage.trees.seatAt(
         tx as unknown as Prisma.TransactionClient,

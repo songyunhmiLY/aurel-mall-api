@@ -23,6 +23,9 @@ const WALLET_WITHDRAWABLE = 'withdrawable';
 const WALLET_POINTS = 'points';
 const WALLET_CONSUMPTION = 'consumption';
 
+/** 市场树受保护层级：根(0)的直接(1)与二级(2)市场用户的空白席位不可删除。 */
+const PROTECTED_MARKET_DEPTH = 2;
+
 export interface AdminUserStats {
   /** 创业专区微信实付合计（分）。 */
   startupPaidFen: number;
@@ -423,6 +426,10 @@ export class AdminUsersService {
       }
     }
     const node = await tx.marketTreeNode.findUnique({ where: { userId } });
+    if (node && node.depth <= PROTECTED_MARKET_DEPTH) {
+      // 根账户的直接(1)与二级(2)市场用户受保护，即使没有任何下级也不允许删除。
+      throw new BadRequestException('市场树前两层的用户受保护，不能删除');
+    }
     if (node && node.childCount > 0) {
       throw new BadRequestException('该用户在市场树中存在下级会员，不能删除');
     }
@@ -462,7 +469,7 @@ export class AdminUsersService {
       return [];
     }
     const ids = users.map((user) => user.id);
-    const [kycRows, stats, credentialRows] = await Promise.all([
+    const [kycRows, stats, credentialRows, treeRows] = await Promise.all([
       this.prisma.userKyc.findMany({
         where: { userId: { in: ids }, status: KYC_STATUS_VERIFIED },
       }),
@@ -471,9 +478,21 @@ export class AdminUsersService {
         where: { userId: { in: ids } },
         select: { userId: true },
       }),
+      // 市场树席位：层级 ≤ 2（根账户的直接与二级市场用户）受保护，不可删除。
+      this.prisma.marketTreeNode.findMany({
+        where: { userId: { in: ids } },
+        select: { userId: true, depth: true },
+      }),
     ]);
     const verified = new Set(kycRows.map((row) => row.userId.toString()));
-    const blankUsers = new Set(credentialRows.map((row) => row.userId.toString()));
+    const credentials = new Set(credentialRows.map((row) => row.userId.toString()));
+    const protectedByDepth = new Set(
+      treeRows.filter((row) => row.depth <= PROTECTED_MARKET_DEPTH).map((row) => row.userId.toString()),
+    );
+    // blankUser = 后台创建（有密码凭据）且不在市场树前两层。
+    // 业务数据的有无由 deleteBlank 的 assertNoBusinessData 在删除时兜底校验。
+    const isBlank = (id: string): boolean =>
+      credentials.has(id) && !protectedByDepth.has(id);
     return users.map((user) => ({
       id: user.id,
       status: user.status,
@@ -484,7 +503,7 @@ export class AdminUsersService {
       member: user.member,
       kycVerified: verified.has(user.id.toString()),
       ...(stats.get(user.id.toString()) ?? emptyStats()),
-      blankUser: blankUsers.has(user.id.toString()),
+      blankUser: isBlank(user.id.toString()),
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
     }));
