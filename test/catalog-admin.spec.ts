@@ -8,6 +8,7 @@ import {
 import { ROOT_INVITE_CODE } from '../src/modules/users/identity.constants';
 import { Stage1Db } from './support/stage1-db';
 import { UNIT_PRICE_FEN, buildStage1 } from './support/stage1-harness';
+import { seedMiniUser } from './support/stage2-harness';
 
 describe('catalog visibility, startup price, and admin users', () => {
   it('lists both zones in one mall for every signed-in user', async () => {
@@ -278,12 +279,11 @@ describe('catalog visibility, startup price, and admin users', () => {
   });
 
   it('searches users and disable does not remove the root market seat', async () => {
-    const { db, users, wechat, adminUsers } = buildStage1();
+    const { db, users, wechat, adminUsers, clock } = buildStage1();
     await users.onModuleInit();
-    wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
     wechat.phones.set('phone-a', '13800138000');
-    const buyer = await users.loginWithMiniProgram('code-a');
-    await users.bindWechatPhone(buyer.user.id, 'phone-a');
+    const buyerId = seedMiniUser({ db, clock, wechat }, 'code-a');
+    await users.bindWechatPhone(buyerId, 'phone-a');
     const rootId = rootUserId(db);
 
     const byName = await adminUsers.list({ nickname: '根', page: 1, pageSize: 20 });
@@ -292,8 +292,8 @@ describe('catalog visibility, startup price, and admin users', () => {
     expect(byName.items[0]?.inviteCode).toBe(ROOT_INVITE_CODE);
 
     const byPhone = await adminUsers.list({ phone: '13800138000', page: 1, pageSize: 20 });
-    expect(byPhone.items.map((item) => item.id)).toEqual([buyer.user.id]);
-    const byId = await adminUsers.list({ id: buyer.user.id, page: 1, pageSize: 20 });
+    expect(byPhone.items.map((item) => item.id)).toEqual([buyerId]);
+    const byId = await adminUsers.list({ id: buyerId, page: 1, pageSize: 20 });
     expect(byId.total).toBe(1);
 
     const disabled = await adminUsers.disable(rootId);

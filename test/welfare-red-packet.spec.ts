@@ -14,6 +14,7 @@ import {
   splitPool,
 } from '../src/modules/rewards/red-packet/red-packet.policy';
 import { buildStage4, stage4Locked, type Stage4 } from './support/stage4-harness';
+import { seedMiniUser } from './support/stage2-harness';
 
 const APR1_1000 = new Date('2026-04-01T02:00:00.000Z');
 const APR1_1500 = new Date('2026-04-01T07:00:00.000Z');
@@ -136,15 +137,14 @@ describe('welfare red packet', () => {
     subject: string,
     inviterUserId: bigint,
   ): Promise<bigint> {
-    stage.wechat.logins.set(subject, { openid: `openid-${subject}`, unionid: null });
-    const session = await stage.users.loginWithMiniProgram(subject);
+    const userId = seedMiniUser(stage, subject);
     const inviter = stage.db.user.rows.find((row) => row.id === inviterUserId);
     const code = inviter?.inviteCode;
     if (typeof code !== 'string' || code.length === 0) {
       throw new Error('missing invite code');
     }
-    await stage.users.bindInviter(session.user.id, code);
-    return session.user.id;
+    await stage.users.bindInviter(userId, code);
+    return userId;
   }
 
   async function startupProduct(stage: Stage4, name: string, stock: number, freightFen = 0) {

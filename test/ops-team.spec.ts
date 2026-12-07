@@ -18,6 +18,7 @@ import { UpdateMarketThresholdDto } from '../src/modules/settings/dto/update-mar
 import { UpdateStudioSettingsDto } from '../src/modules/studio/dto/update-studio-settings.dto';
 import { UpdateDisplayNamesDto } from '../src/modules/wallet/dto/update-display-names.dto';
 import { buildStage4, stage4Locked, type Stage4 } from './support/stage4-harness';
+import { seedMiniUser } from './support/stage2-harness';
 
 function opsLocked(
   startupBps: number,
@@ -73,14 +74,13 @@ describe('ops team dividend', () => {
     subject: string,
     inviterUserId: bigint,
   ): Promise<bigint> {
-    stage.wechat.logins.set(subject, { openid: `openid-${subject}`, unionid: null });
-    const session = await stage.users.loginWithMiniProgram(subject);
+    const userId = seedMiniUser(stage, subject);
     const inviter = stage.db.user.rows.find((row) => row.id === inviterUserId);
     if (typeof inviter?.inviteCode !== 'string' || inviter.inviteCode.length === 0) {
       throw new Error('missing invite code');
     }
-    await stage.users.bindInviter(session.user.id, inviter.inviteCode);
-    return session.user.id;
+    await stage.users.bindInviter(userId, inviter.inviteCode);
+    return userId;
   }
 
   async function pay(stage: Stage4, userId: bigint, orderId: bigint): Promise<void> {

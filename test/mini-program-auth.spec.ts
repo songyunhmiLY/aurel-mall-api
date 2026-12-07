@@ -22,6 +22,21 @@ function context(authorization?: string) {
   };
 }
 
+/** 两阶段注册的辅助：一键登录拿到注册凭证，再用有效邀请码完成注册。 */
+async function registerInvited(
+  users: Awaited<ReturnType<typeof buildStage1>>['users'],
+  code: string,
+  phoneCode: string,
+  nickname?: string,
+  inviteCode = ROOT_INVITE_CODE,
+) {
+  const login = await users.loginOrRegisterWithPhone(code, phoneCode, nickname);
+  if (login.status !== 'need_register') {
+    throw new Error('expected need_register for a new openid');
+  }
+  return users.registerWithTicket(login.registerTicket, inviteCode);
+}
+
 describe('mini program login and preview auth', () => {
   it('keeps the later login providers reserved and does not use them as the mini-program key', () => {
     expect(RESERVED_LOGIN_PROVIDERS).toEqual(['wechat_oa', 'wechat_web', 'sms_phone']);
@@ -29,12 +44,17 @@ describe('mini program login and preview auth', () => {
     expect(RESERVED_LOGIN_PROVIDERS).not.toContain(IDENTITY_PROVIDERS.wechatMini);
   });
 
-  it('finds or creates a user by mini-program openid and does not merge on unionid', async () => {
+  it('logs in by openid after invited registration and does not merge on unionid', async () => {
     const { db, users, wechat, tokens } = buildStage1();
+    await users.onModuleInit();
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: 'union-1' });
     wechat.logins.set('code-b', { openid: 'openid-b', unionid: 'union-1' });
+    wechat.phones.set('phone-a', '13800138000');
+    wechat.phones.set('phone-b', '13800138001');
+    const first = await registerInvited(users, 'code-a', 'phone-a');
+    const second = await registerInvited(users, 'code-b', 'phone-b');
 
-    const first = await users.loginWithMiniProgram('code-a');
+    // 旧版仅 wx.login 的接口只认已注册用户，不再自动建号。
     const again = await users.loginWithMiniProgram(' code-a ');
     expect(again.user.id).toBe(first.user.id);
     expect(again.user.member).toBe(false);
@@ -44,26 +64,32 @@ describe('mini program login and preview auth', () => {
     const wire = JSON.stringify(toJsonSafe(again.user));
     expect(wire).toContain(`"id":"${first.user.id.toString()}"`);
 
-    const second = await users.loginWithMiniProgram('code-b');
     expect(second.user.id).not.toBe(first.user.id);
     expect(db.userIdentity.rows.filter((row) => row.unionId === 'union-1')).toHaveLength(2);
-    expect(db.marketTreeNode.rows).toHaveLength(0);
+    // 市场树仍只有根账户一个节点，注册不产生市场树节点。
+    expect(db.marketTreeNode.rows).toHaveLength(1);
     expect(db.userIdentity.rows.some((row) => row.provider === IDENTITY_PROVIDERS.smsPhone)).toBe(
       false,
     );
+
+    wechat.logins.set('code-x', { openid: 'openid-x', unionid: null });
+    await expect(users.loginWithMiniProgram('code-x')).rejects.toThrow('账号尚未注册');
+    expect(db.userIdentity.rows.filter((row) => row.identifier === 'openid-x')).toHaveLength(0);
   });
 
   it('rejects a disabled user and does not issue a token', async () => {
     const { db, users, wechat, tokens, adminUsers } = buildStage1();
+    await users.onModuleInit();
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
-    const created = await users.loginWithMiniProgram('code-a');
+    wechat.phones.set('phone-a', '13800138000');
+    const created = await registerInvited(users, 'code-a', 'phone-a');
     const guard = new MiniProgramTokenGuard(tokens, db as unknown as PrismaService);
     const allowed = context(`Bearer ${created.token}`);
     await expect(guard.canActivate(allowed.execution)).resolves.toBe(true);
 
     await adminUsers.disable(created.user.id);
     await expect(users.loginWithMiniProgram('code-a')).rejects.toThrow('账号已停用');
-    expect(db.user.rows).toHaveLength(1);
+    expect(db.user.rows).toHaveLength(2); // 根账户 + 这个注册用户
     await expect(
       guard.canActivate(context(`Bearer ${created.token}`).execution),
     ).rejects.toBeInstanceOf(UnauthorizedException);
@@ -97,17 +123,18 @@ describe('mini program login and preview auth', () => {
 
   it('binds a wechat phone onto the current user without merging accounts', async () => {
     const { db, users, wechat } = buildStage1();
+    await users.onModuleInit();
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
     wechat.logins.set('code-b', { openid: 'openid-b', unionid: null });
     wechat.phones.set('phone-a', '13800138000');
-    wechat.phones.set('phone-b', '13800138000');
-    const first = await users.loginWithMiniProgram('code-a');
+    wechat.phones.set('phone-b', '13800138001');
+    const first = await registerInvited(users, 'code-a', 'phone-a');
     const bound = await users.bindWechatPhone(first.user.id, 'phone-a');
     expect(bound.phone).toBe('13800138000');
-    const second = await users.loginWithMiniProgram('code-b');
+    const second = await registerInvited(users, 'code-b', 'phone-b');
     await users.bindWechatPhone(second.user.id, 'phone-b');
     expect(second.user.id).not.toBe(first.user.id);
-    expect(db.user.rows.filter((row) => row.phone === '13800138000')).toHaveLength(2);
+    expect(db.user.rows.filter((row) => row.phone === '13800138001')).toHaveLength(1);
     expect(db.userIdentity.rows.some((row) => row.provider === IDENTITY_PROVIDERS.smsPhone)).toBe(
       false,
     );
@@ -143,7 +170,8 @@ describe('mini program login and preview auth', () => {
     ]);
 
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
-    const buyer = await users.loginWithMiniProgram('code-a');
+    wechat.phones.set('phone-a', '13800138002');
+    const buyer = await registerInvited(users, 'code-a', 'phone-a');
     expect(buyer.user.member).toBe(false);
     expect(db.marketTreeNode.rows).toHaveLength(1);
     expect(db.user.rows.filter((row) => row.inviteCode === ROOT_INVITE_CODE)).toHaveLength(1);
@@ -158,8 +186,8 @@ describe('mini program login and preview auth', () => {
   });
 });
 
-describe('one-tap login with phone', () => {
-  it('creates a user with phone, nickname and inviter, then reuses the account and updates phone on later logins', async () => {
+describe('two-phase one-tap login and register', () => {
+  it('returns need_register for a new openid, then registers with the invite code and reuses the account on later logins', async () => {
     const { db, users, wechat } = buildStage1();
     await users.onModuleInit();
     const root = db.user.rows.find((row) => row.inviteCode === ROOT_INVITE_CODE);
@@ -169,66 +197,119 @@ describe('one-tap login with phone', () => {
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
     wechat.phones.set('phone-a', '13800000001');
 
-    const first = await users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三', ROOT_INVITE_CODE);
+    // 阶段一：全新用户不建号，返回注册凭证与打码手机号。
+    const firstLogin = await users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三');
+    expect(firstLogin.status).toBe('need_register');
+    if (firstLogin.status !== 'need_register') {
+      throw new Error('expected need_register');
+    }
+    expect(firstLogin.phoneMasked).toBe('138****0001');
+    expect(firstLogin.nickname).toBe('张三');
+    expect(db.user.rows.filter((row) => row.phone === '13800000001')).toHaveLength(0);
+    expect(db.userIdentity.rows.filter((row) => row.identifier === 'openid-a')).toHaveLength(0);
+
+    // 阶段二：凭证 + 邀请码完成注册，建号与邀请绑定同事务。
+    const first = await users.registerWithTicket(firstLogin.registerTicket, ROOT_INVITE_CODE);
     expect(first.user.phone).toBe('13800000001');
     expect(first.user.nickname).toBe('张三');
-    const created = db.user.rows.find((row) => row.id === first.user.id);
-    expect(created?.phone).toBe('13800000001');
-    // 注册即绑定邀请关系。
+    expect(db.user.rows.find((row) => row.id === first.user.id)?.phone).toBe('13800000001');
     const invite = db.inviteTreeNode.rows.find((row) => row.userId === first.user.id);
     expect(invite?.parentUserId).toBe(root.id);
 
-    // 再次登录：同一账号，号码变化则跟随更新，自定义昵称不被覆盖，邀请码被忽略。
+    // 再次登录：已有用户直接返回会话，号码变化跟随更新，自定义昵称不被覆盖。
     wechat.phones.set('phone-b', '13900000002');
     const second = await users.loginOrRegisterWithPhone('code-a', 'phone-b', '李四');
+    expect(second.status).toBe('ok');
+    if (second.status !== 'ok') {
+      throw new Error('expected ok for an existing user');
+    }
     expect(second.user.id).toBe(first.user.id);
     expect(second.user.phone).toBe('13900000002');
     expect(second.user.nickname).toBe('张三');
     expect(db.inviteTreeNode.rows.filter((row) => row.userId === first.user.id)).toHaveLength(1);
 
-    // 默认昵称用户会在一键登录时采纳快速填入的昵称。
+    // 阶段二凭证重复使用：用户已存在，等价于登录，不会建第二个号。
+    const replay = await users.registerWithTicket(firstLogin.registerTicket, ROOT_INVITE_CODE);
+    expect(replay.user.id).toBe(first.user.id);
+    expect(db.user.rows.filter((row) => row.id === first.user.id)).toHaveLength(1);
+  });
+
+  it('keeps the default nickname from stage one and adopts the quick-fill nickname on later login', async () => {
+    const { users, wechat } = buildStage1();
+    await users.onModuleInit();
     wechat.logins.set('code-c', { openid: 'openid-c', unionid: null });
     wechat.phones.set('phone-c', '13700000003');
-    const third = await users.loginOrRegisterWithPhone('code-c', 'phone-c', undefined, ROOT_INVITE_CODE);
-    expect(third.user.nickname).toBe('微信用户');
+    const registered = await registerInvited(users, 'code-c', 'phone-c');
+    expect(registered.user.nickname).toBe('微信用户');
+
     const fourth = await users.loginOrRegisterWithPhone('code-c', 'phone-c', '王五');
-    expect(fourth.user.id).toBe(third.user.id);
+    expect(fourth.status).toBe('ok');
+    if (fourth.status !== 'ok') {
+      throw new Error('expected ok');
+    }
+    expect(fourth.user.id).toBe(registered.user.id);
     expect(fourth.user.nickname).toBe('王五');
   });
 
-  it('requires a valid invite code to register a new user', async () => {
+  it('requires a valid invite code at the register stage and leaves no half account', async () => {
     const { db, users, wechat } = buildStage1();
     await users.onModuleInit();
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
     wechat.phones.set('phone-a', '13800000001');
+    const login = await users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三');
+    if (login.status !== 'need_register') {
+      throw new Error('expected need_register');
+    }
 
-    await expect(users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三')).rejects.toThrow(
-      '请填写 6 位数字邀请码完成注册',
-    );
-    await expect(users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三', '999999')).rejects.toThrow(
+    await expect(users.registerWithTicket(login.registerTicket, '999999')).rejects.toThrow(
       '邀请码不正确',
+    );
+    await expect(users.registerWithTicket(login.registerTicket, '12345')).rejects.toThrow(
+      '请填写 6 位数字邀请码完成注册',
     );
     // 失败后不留任何半成品账号。
     expect(db.user.rows.filter((row) => row.phone === '13800000001')).toHaveLength(0);
     expect(db.userIdentity.rows).toHaveLength(1); // 仅根账户（无微信身份）
 
     // 有效邀请码可正常注册。
-    const session = await users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三', ROOT_INVITE_CODE);
+    const session = await users.registerWithTicket(login.registerTicket, ROOT_INVITE_CODE);
     expect(db.user.rows.find((row) => row.id === session.user.id)?.phone).toBe('13800000001');
+  });
+
+  it('rejects invalid, tampered or malformed register tickets', async () => {
+    const { users, wechat } = buildStage1();
+    await users.onModuleInit();
+    wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
+    wechat.phones.set('phone-a', '13800000001');
+    const login = await users.loginOrRegisterWithPhone('code-a', 'phone-a', '张三');
+    if (login.status !== 'need_register') {
+      throw new Error('expected need_register');
+    }
+    const ticket = login.registerTicket;
+
+    await expect(users.registerWithTicket('short', ROOT_INVITE_CODE)).rejects.toThrow(
+      '注册凭证无效',
+    );
+    // 篡改签名：末位字符替换后必须被拒。
+    const tampered = ticket.endsWith('A') ? `${ticket.slice(0, -1)}B` : `${ticket.slice(0, -1)}A`;
+    await expect(users.registerWithTicket(tampered, ROOT_INVITE_CODE)).rejects.toThrow(
+      '注册凭证无效',
+    );
+    await expect(users.registerWithTicket(`${ticket}.extra`, ROOT_INVITE_CODE)).rejects.toThrow(
+      '注册凭证无效',
+    );
   });
 
   it('requires a valid phone code and rejects unknown login codes', async () => {
     const { users, wechat } = buildStage1();
     await users.onModuleInit();
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
-    await expect(users.loginOrRegisterWithPhone('code-a', 'missing-phone', undefined, ROOT_INVITE_CODE)).rejects.toThrow(
+    await expect(users.loginOrRegisterWithPhone('code-a', 'missing-phone')).rejects.toThrow(
       '微信手机号获取失败',
     );
-    await expect(users.loginOrRegisterWithPhone('unknown', 'phone-x', undefined, ROOT_INVITE_CODE)).rejects.toThrow(
+    await expect(users.loginOrRegisterWithPhone('unknown', 'phone-x')).rejects.toThrow(
       '微信登录失败',
     );
-    await expect(users.loginOrRegisterWithPhone('', '', undefined, ROOT_INVITE_CODE)).rejects.toThrow(
-      '登录码不正确',
-    );
+    await expect(users.loginOrRegisterWithPhone('', '')).rejects.toThrow('登录码不正确');
   });
 });

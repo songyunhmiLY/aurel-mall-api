@@ -315,14 +315,26 @@ export async function loginBuyer(
   inviterUserId: bigint,
 ): Promise<bigint> {
   stage.wechat.logins.set(subject, { openid: `openid-${subject}`, unionid: null });
-  const session = await stage.users.loginWithMiniProgram(subject);
+  // 手机号只要唯一即可，测试里按 subject 排一个稳定号。
+  const digits = subject.replace(/\D/g, '') || '1';
+  stage.wechat.phones.set(
+    `phone-${subject}`,
+    `139${digits.padStart(8, '0').slice(-8)}${intPhoneSeq++ % 10}`,
+  );
+  // 两阶段注册：一键登录拿注册凭证，再用邀请人的邀请码完成注册。
+  const login = await stage.users.loginOrRegisterWithPhone(subject, `phone-${subject}`);
+  if (login.status !== 'need_register') {
+    throw new Error('expected need_register for a new openid');
+  }
   const inviter = await stage.prisma.user.findUnique({ where: { id: inviterUserId } });
   if (!inviter?.inviteCode) {
     throw new Error('邀请人缺少邀请码');
   }
-  await stage.users.bindInviter(session.user.id, inviter.inviteCode);
+  const session = await stage.users.registerWithTicket(login.registerTicket, inviter.inviteCode);
   return session.user.id;
 }
+
+let intPhoneSeq = 0;
 
 export async function addressOf(stage: IntHarness, userId: bigint): Promise<bigint> {
   const address = await stage.addresses.create(userId, {

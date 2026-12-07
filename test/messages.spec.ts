@@ -1,5 +1,6 @@
 import { PRODUCT_ZONE_STARTUP } from '../src/modules/catalog/catalog.constants';
 import { buildStage4, type Stage4 } from './support/stage4-harness';
+import { seedMiniUser } from './support/stage2-harness';
 
 describe('user messages', () => {
   async function boot(stage: Stage4): Promise<bigint> {
@@ -12,14 +13,13 @@ describe('user messages', () => {
   }
 
   async function loginBuyer(stage: Stage4, subject: string, inviterUserId: bigint) {
-    stage.wechat.logins.set(subject, { openid: `openid-${subject}`, unionid: null });
-    const session = await stage.users.loginWithMiniProgram(subject);
+    const userId = seedMiniUser(stage, subject);
     const inviter = stage.db.user.rows.find((row) => row.id === inviterUserId);
     const code = inviter?.inviteCode;
     if (typeof code === 'string' && code.length > 0) {
-      await stage.users.bindInviter(session.user.id, code);
+      await stage.users.bindInviter(userId, code);
     }
-    return session.user.id;
+    return userId;
   }
 
   async function addressOf(stage: Stage4, userId: bigint): Promise<bigint> {

@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { PRODUCT_ZONE_MALL, PRODUCT_ZONE_STARTUP } from '../src/modules/catalog/catalog.constants';
 import type { Prisma } from '@prisma/client';
-import { attachInvite, graftMarket } from './support/stage2-harness';
+import { attachInvite, graftMarket, seedMiniUser } from './support/stage2-harness';
 import { buildStage4, stage4Locked, type Stage4 } from './support/stage4-harness';
 
 const APRIL1_10 = new Date('2026-04-01T02:00:00.000Z');
@@ -54,15 +54,14 @@ describe('stage 4 filing and awards', () => {
     subject: string,
     inviterUserId: bigint,
   ): Promise<bigint> {
-    stage.wechat.logins.set(subject, { openid: `openid-${subject}`, unionid: null });
-    const session = await stage.users.loginWithMiniProgram(subject);
+    const userId = seedMiniUser(stage, subject);
     const inviter = stage.db.user.rows.find((row) => row.id === inviterUserId);
     const code = inviter?.inviteCode;
     if (typeof code !== 'string' || code.length === 0) {
       throw new Error('missing invite code');
     }
-    await stage.users.bindInviter(session.user.id, code);
-    return session.user.id;
+    await stage.users.bindInviter(userId, code);
+    return userId;
   }
 
   async function startupProduct(stage: Stage4, name: string, stock: number, freightFen = 0) {

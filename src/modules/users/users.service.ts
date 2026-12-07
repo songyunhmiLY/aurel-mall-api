@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Prisma, User, UserIdentity } from '@prisma/client';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { MiniProgramTokenService } from '../../common/auth/mini-program-token.service';
 import { hashPassword, verifyPassword } from '../../common/auth/password-hasher';
 import { USER_STATUS_ACTIVE } from '../../common/auth/user-status';
@@ -30,6 +31,20 @@ import { WechatMiniClient } from './wechat-mini.client';
 /** 微信注册用户的默认昵称；getUserProfile 已废弃，真实昵称靠 input type=nickname 快速填入。 */
 const DEFAULT_MINI_NICKNAME = '微信用户';
 
+/** 注册凭证类型标记与有效期。凭证只在阶段一刚授权完时签发，短时效即可。 */
+const REGISTER_TICKET_TYPE = 'mini-reg';
+const REGISTER_TICKET_TTL_SECONDS = 15 * 60;
+
+interface MiniRegisterTicketPayload {
+  typ: typeof REGISTER_TICKET_TYPE;
+  openid: string;
+  unionId: string | null;
+  phone: string;
+  nickname: string | null;
+  iat: number;
+  exp: number;
+}
+
 export interface UserSessionView {
   id: bigint;
   nickname: string;
@@ -48,6 +63,22 @@ export interface UserSessionResult {
   /** 商城开放开关：true 时普通会员也能购买会员商城产品。 */
   mallOpenToNonMembers: boolean;
 }
+
+/**
+ * 一键登录的两阶段结果：
+ *   - ok：已注册用户（含刚完成注册的），直接返回会话；
+ *   - need_register：系统里没有这个微信号的用户，凭 registerTicket 去注册页填邀请码。
+ */
+export type MiniLoginWithPhoneResult =
+  | ({ status: 'ok' } & UserSessionResult)
+  | {
+      status: 'need_register';
+      registerTicket: string;
+      /** 阶段一已授权的手机号，打码展示。 */
+      phoneMasked: string;
+      /** 阶段一快速填入的昵称，注册时随凭证写入用户。 */
+      nickname: string | null;
+    };
 
 const PREVIEW_SUBJECT = /^[A-Za-z0-9._-]{1,64}$/;
 
@@ -260,6 +291,10 @@ export class UsersService implements OnModuleInit {
     return { nickname: trimmed };
   }
 
+  /**
+   * 旧版仅 wx.login 的登录。系统强制所有用户都由邀请注册产生，
+   * 这里不再自动建号：新用户会被引导到一键登录（手机号授权）+ 邀请码注册流程。
+   */
   async loginWithMiniProgram(code: string): Promise<UserSessionResult> {
     const trimmed = code.trim();
     if (trimmed.length < 1 || trimmed.length > 128) {
@@ -278,59 +313,22 @@ export class UsersService implements OnModuleInit {
       }
       return this.issue(user);
     }
-    const now = await this.clock.now();
-    try {
-      const user = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.user.create({
-          data: {
-            status: USER_STATUS_ACTIVE,
-            nickname: DEFAULT_MINI_NICKNAME,
-            avatarUrl: null,
-            phone: null,
-            inviteCode: null,
-            member: false,
-            seated: false,
-            createdAt: now,
-            updatedAt: now,
-          },
-        });
-        await tx.userIdentity.create({
-          data: {
-            userId: created.id,
-            provider: IDENTITY_PROVIDERS.wechatMini,
-            identifier: session.openid,
-            unionId: session.unionid,
-            createdAt: now,
-          },
-        });
-        return created;
-      });
-      return this.issue(user);
-    } catch (error) {
-      if (!isUniqueConflict(error)) {
-        throw error;
-      }
-      const raced = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, session.openid);
-      if (!raced) {
-        throw error;
-      }
-      const user = await this.requireActiveUser(raced.userId);
-      return this.issue(user);
-    }
+    throw new UnauthorizedException('账号尚未注册，请使用微信一键登录完成注册');
   }
 
   /**
-   * 小程序一键登录/注册：登录 code 与手机号 code 在同一次点按中提交。
-   * 手机号必填（未绑定手机号不允许登录或注册）。
-   * 新用户必须携带有效邀请码，建号与邀请关系在同一事务内完成；
-   * 已注册用户登录时忽略邀请码。
+   * 小程序一键登录（两阶段的第一阶段）：登录 code 与手机号 code 在同一次点按中提交。
+   * 手机号必填。按 openid 判断：
+   *   - 已有用户 → 直接登录返回会话；
+   *   - 全新用户 → 不建号，返回短期注册凭证（need_register），
+   *     用户必须到注册页填写邀请码（第二阶段）才算完成注册。
+   * 系统不存在「没有邀请人的用户」。
    */
   async loginOrRegisterWithPhone(
     code: string,
     phoneCode: string,
     nickname?: string,
-    inviteCode?: string,
-  ): Promise<UserSessionResult> {
+  ): Promise<MiniLoginWithPhoneResult> {
     const trimmed = code.trim();
     if (trimmed.length < 1 || trimmed.length > 128) {
       throw new BadRequestException('登录码不正确');
@@ -341,33 +339,45 @@ export class UsersService implements OnModuleInit {
     }
     const session = await this.wechat.exchangeLoginCode(trimmed);
     const phone = await this.wechat.exchangePhoneCode(trimmedPhoneCode);
-    const nicknameDraft = nickname?.trim();
+    const nicknameDraft = nickname?.trim() || null;
     const identity = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, session.openid);
     if (identity) {
-      let user = await this.requireActiveUser(identity.userId);
-      if (session.unionid && identity.unionId !== session.unionid) {
-        await this.prisma.userIdentity.update({
-          where: { id: identity.id },
-          data: { unionId: session.unionid },
-        });
-      }
-      // 补绑/更新手机号；昵称只在用户还是默认「微信用户」时采纳快速填入值，
-      // 避免把用户自定义过的昵称覆盖掉。
-      const updates: { phone?: string; nickname?: string; updatedAt?: Date } = {};
-      if (user.phone !== phone) {
-        updates.phone = phone;
-      }
-      if (nicknameDraft && user.nickname === DEFAULT_MINI_NICKNAME && nicknameDraft !== DEFAULT_MINI_NICKNAME) {
-        updates.nickname = nicknameDraft;
-      }
-      if (Object.keys(updates).length > 0) {
-        updates.updatedAt = await this.clock.now();
-        user = await this.prisma.user.update({ where: { id: user.id }, data: updates });
-      }
+      const issued = await this.loginExistingIdentity(identity, session.unionid, phone, nicknameDraft);
+      return { status: 'ok', ...issued };
+    }
+    // 全新用户：不建号。注册凭证只在这台服务器能验，15 分钟内有效。
+    const registerTicket = this.issueRegisterTicket({
+      openid: session.openid,
+      unionId: session.unionid ?? null,
+      phone,
+      nickname: nicknameDraft,
+    });
+    return {
+      status: 'need_register',
+      registerTicket,
+      phoneMasked: maskPhone(phone),
+      nickname: nicknameDraft,
+    };
+  }
+
+  /**
+   * 两阶段的第二阶段：凭注册凭证 + 邀请码完成注册。
+   * 凭证在阶段一登录时签发（含 openid、手机号、昵称），有效期 15 分钟。
+   * 建号、微信身份、邀请绑定在同一事务内完成，任何一步失败整体回滚，不留半成品账号。
+   */
+  async registerWithTicket(ticket: string, inviteCode: string): Promise<UserSessionResult> {
+    const trimmedTicket = ticket.trim();
+    if (trimmedTicket.length < 16 || trimmedTicket.length > 4096) {
+      throw new BadRequestException('注册凭证无效，请重新登录');
+    }
+    const payload = this.verifyRegisterTicket(trimmedTicket);
+    const identity = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, payload.openid);
+    if (identity) {
+      // 凭证被重复使用（或并发注册竞态），但用户已存在：直接当作登录。
+      const user = await this.requireActiveUser(identity.userId);
       return this.issue(user);
     }
-    // 新用户注册：邀请码必填且必须有效，与建号同一事务，任何一步失败整体回滚。
-    const invite = inviteCode?.trim() ?? '';
+    const invite = inviteCode.trim();
     if (!/^\d{6}$/.test(invite)) {
       throw new BadRequestException('请填写 6 位数字邀请码完成注册');
     }
@@ -377,9 +387,9 @@ export class UsersService implements OnModuleInit {
         const created = await tx.user.create({
           data: {
             status: USER_STATUS_ACTIVE,
-            nickname: nicknameDraft || DEFAULT_MINI_NICKNAME,
+            nickname: payload.nickname || DEFAULT_MINI_NICKNAME,
             avatarUrl: null,
-            phone,
+            phone: payload.phone,
             inviteCode: null,
             member: false,
             seated: false,
@@ -391,8 +401,8 @@ export class UsersService implements OnModuleInit {
           data: {
             userId: created.id,
             provider: IDENTITY_PROVIDERS.wechatMini,
-            identifier: session.openid,
-            unionId: session.unionid,
+            identifier: payload.openid,
+            unionId: payload.unionId,
             createdAt: now,
           },
         });
@@ -402,7 +412,7 @@ export class UsersService implements OnModuleInit {
       return this.issue(user);
     } catch (error) {
       if (isUniqueConflict(error)) {
-        const raced = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, session.openid);
+        const raced = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, payload.openid);
         if (raced) {
           const user = await this.requireActiveUser(raced.userId);
           return this.issue(user);
@@ -410,6 +420,110 @@ export class UsersService implements OnModuleInit {
       }
       throw error;
     }
+  }
+
+  /** 已注册用户登录：更新 unionid/手机号，只在还是默认昵称时采纳快速填入值。 */
+  private async loginExistingIdentity(
+    identity: UserIdentity,
+    unionid: string | null | undefined,
+    phone: string,
+    nicknameDraft: string | null,
+  ): Promise<UserSessionResult> {
+    let user = await this.requireActiveUser(identity.userId);
+    if (unionid && identity.unionId !== unionid) {
+      await this.prisma.userIdentity.update({
+        where: { id: identity.id },
+        data: { unionId: unionid },
+      });
+    }
+    const updates: { phone?: string; nickname?: string; updatedAt?: Date } = {};
+    if (user.phone !== phone) {
+      updates.phone = phone;
+    }
+    if (
+      nicknameDraft &&
+      user.nickname === DEFAULT_MINI_NICKNAME &&
+      nicknameDraft !== DEFAULT_MINI_NICKNAME
+    ) {
+      updates.nickname = nicknameDraft;
+    }
+    if (Object.keys(updates).length > 0) {
+      updates.updatedAt = await this.clock.now();
+      user = await this.prisma.user.update({ where: { id: user.id }, data: updates });
+    }
+    return this.issue(user);
+  }
+
+  /**
+   * 注册凭证：HMAC-SHA256 签名的 base64url 载荷，无状态、15 分钟、单用途
+   * （openid 唯一索引保证凭证重放只会命中已注册用户而不是再建一个号）。
+   */
+  private issueRegisterTicket(payload: {
+    openid: string;
+    unionId: string | null;
+    phone: string;
+    nickname: string | null;
+  }): string {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const body = base64urlJson({
+      typ: REGISTER_TICKET_TYPE,
+      ...payload,
+      iat: nowSec,
+      exp: nowSec + REGISTER_TICKET_TTL_SECONDS,
+    });
+    const signature = createHmac('sha256', this.env.miniProgramTokenSecret)
+      .update(body)
+      .digest('base64url');
+    return `${body}.${signature}`;
+  }
+
+  private verifyRegisterTicket(ticket: string): {
+    openid: string;
+    unionId: string | null;
+    phone: string;
+    nickname: string | null;
+  } {
+    const parts = ticket.split('.');
+    const [body, signature] = parts;
+    if (parts.length !== 2 || !body || !signature) {
+      throw new BadRequestException('注册凭证无效，请重新登录');
+    }
+    const expected = createHmac('sha256', this.env.miniProgramTokenSecret)
+      .update(body)
+      .digest('base64url');
+    const actualBuf = Buffer.from(signature);
+    const expectedBuf = Buffer.from(expected);
+    if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
+      throw new BadRequestException('注册凭证无效，请重新登录');
+    }
+    let payload: Partial<MiniRegisterTicketPayload>;
+    try {
+      payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Partial<MiniRegisterTicketPayload>;
+    } catch {
+      throw new BadRequestException('注册凭证无效，请重新登录');
+    }
+    if (
+      payload.typ !== REGISTER_TICKET_TYPE ||
+      typeof payload.exp !== 'number' ||
+      typeof payload.openid !== 'string' ||
+      payload.openid.length < 1 ||
+      typeof payload.phone !== 'string' ||
+      payload.phone.length < 1 ||
+      (payload.nickname !== null && payload.nickname !== undefined && typeof payload.nickname !== 'string')
+    ) {
+      throw new BadRequestException('注册凭证无效，请重新登录');
+    }
+    if (Math.floor(Date.now() / 1000) >= payload.exp) {
+      throw new BadRequestException('注册凭证已过期，请重新登录');
+    }
+    const nickname =
+      typeof payload.nickname === 'string' && payload.nickname.length > 0 ? payload.nickname : null;
+    return {
+      openid: payload.openid,
+      unionId: typeof payload.unionId === 'string' && payload.unionId.length > 0 ? payload.unionId : null,
+      phone: payload.phone,
+      nickname,
+    };
   }
 
   /**
@@ -558,4 +672,14 @@ export class UsersService implements OnModuleInit {
 
 function isUniqueConflict(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
+}
+
+function base64urlJson(value: unknown): string {
+  return Buffer.from(JSON.stringify(value)).toString('base64url');
+}
+
+/** 手机号打码：138****8000。只用于注册页展示已授权的号码。 */
+function maskPhone(phone: string): string {
+  if (phone.length < 7) return '****';
+  return `${phone.slice(0, 3)}****${phone.slice(-4)}`;
 }

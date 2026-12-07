@@ -16,6 +16,7 @@ import { OpsOverviewService } from '../src/modules/ops/ops-overview.service';
 import type { WechatPayCredentials } from '../src/modules/payments/wechat-pay-settings.service';
 import { CASH_COFOUNDER_ACTIVATION, CASH_INFLOW } from '../src/modules/wallet/wallet.constants';
 import { buildStage4, stage4Locked, type Stage4 } from './support/stage4-harness';
+import { seedMiniUser } from './support/stage2-harness';
 
 const APR1_NOON = new Date('2026-04-01T04:00:00.000Z');
 const APR2_BEFORE = new Date('2026-04-01T16:00:59.000Z');
@@ -134,7 +135,7 @@ describe('cofounder identity and dividends', () => {
     subject: string,
     inviterUserId: bigint,
   ): Promise<bigint> {
-    stage.wechat.logins.set(subject, { openid: `openid-${subject}`, unionid: null });
+    const userId = seedMiniUser(stage, subject);
     const session = await stage.users.loginWithMiniProgram(subject);
     expect(Object.keys(session.user).sort()).toEqual([
       'avatarUrl',
@@ -149,8 +150,8 @@ describe('cofounder identity and dividends', () => {
     if (typeof inviter?.inviteCode !== 'string' || inviter.inviteCode.length === 0) {
       throw new Error('missing invite code');
     }
-    await stage.users.bindInviter(session.user.id, inviter.inviteCode);
-    return session.user.id;
+    await stage.users.bindInviter(userId, inviter.inviteCode);
+    return userId;
   }
 
   async function pay(stage: Stage4, userId: bigint, orderId: bigint): Promise<void> {

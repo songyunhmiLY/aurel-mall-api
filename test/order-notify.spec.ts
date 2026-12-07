@@ -2,6 +2,7 @@ import { runNotifyTransaction } from '../src/common/notify/notify-buffer';
 import type { NotifyIntent } from '../src/common/notify/notify-intent';
 import { PRODUCT_ZONE_STARTUP } from '../src/modules/catalog/catalog.constants';
 import { buildStage4, type Stage4 } from './support/stage4-harness';
+import { seedMiniUser } from './support/stage2-harness';
 
 /**
  * 订单支付成功与发货各入队一条订阅消息意向。
@@ -28,9 +29,7 @@ describe('order subscription intents', () => {
   it('queues one paid intent and one shipped intent with the order data', async () => {
     const stage = buildStage4();
     const rootId = await boot(stage);
-    stage.wechat.logins.set('notify-buyer', { openid: 'openid-notify-buyer', unionid: null });
-    const session = await stage.users.loginWithMiniProgram('notify-buyer');
-    const buyer = session.user.id;
+    const buyer = seedMiniUser(stage, 'notify-buyer');
     const inviter = stage.db.user.rows.find((row) => row.id === rootId);
     if (typeof inviter?.inviteCode === 'string') {
       await stage.users.bindInviter(buyer, inviter.inviteCode);
@@ -92,9 +91,7 @@ describe('order subscription intents', () => {
   it('truncates a long goods name so the wechat slot still fits', async () => {
     const stage = buildStage4();
     const rootId = await boot(stage);
-    stage.wechat.logins.set('notify-long', { openid: 'openid-notify-long', unionid: null });
-    const session = await stage.users.loginWithMiniProgram('notify-long');
-    const buyer = session.user.id;
+    const buyer = seedMiniUser(stage, 'notify-long');
     const inviter = stage.db.user.rows.find((row) => row.id === rootId);
     if (typeof inviter?.inviteCode === 'string') {
       await stage.users.bindInviter(buyer, inviter.inviteCode);

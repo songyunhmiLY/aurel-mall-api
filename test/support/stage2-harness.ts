@@ -243,23 +243,67 @@ export async function addressOf(stage: Stage2, userId: bigint): Promise<bigint> 
   return address.id;
 }
 
+/**
+ * 直接种一个微信小程序测试用户（+openid 身份）。
+ * 系统已强制「注册必须带邀请码」，登录服务不再自动建号，测试需要用户时用它造数。
+ */
+export function seedMiniUser(
+  stage: {
+    db: Stage1Db;
+    clock: { current: Date };
+    wechat: { logins: Map<string, { openid: string; unionid: string | null }> };
+  },
+  subject: string,
+): bigint {
+  const now = stage.clock.current;
+  const created = stage.db.user.create({
+    data: {
+      status: 'active',
+      nickname: subject,
+      avatarUrl: null,
+      phone: null,
+      inviteCode: null,
+      member: false,
+      seated: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+  stage.db.userIdentity.create({
+    data: {
+      userId: created.id,
+      provider: 'wechat_mini',
+      identifier: `openid-${subject}`,
+      unionId: null,
+      createdAt: now,
+    },
+  });
+  stage.wechat.logins.set(subject, { openid: `openid-${subject}`, unionid: null });
+  return created.id;
+}
+
+/**
+ * 造一个测试买家。按原语义处理邀请关系：
+ *   - inviterUserId 为 null：不绑邀请人（供 bindInviter 流程测试使用）；
+ *   - 邀请人有邀请码：走真实 bindInviter 校验；
+ *   - 邀请人还没有邀请码：直接挂邀请树节点（attachInvite 旧语义）。
+ */
 export async function loginBuyer(
   stage: Stage2,
   subject: string,
   inviterUserId: bigint | null,
 ): Promise<bigint> {
-  stage.wechat.logins.set(subject, { openid: `openid-${subject}`, unionid: null });
-  const session = await stage.users.loginWithMiniProgram(subject);
+  const userId = seedMiniUser(stage, subject);
   if (inviterUserId !== null) {
     const inviter = stage.db.user.rows.find((row) => row.id === inviterUserId);
     const code = inviter?.inviteCode;
     if (typeof code === 'string' && code.length > 0) {
-      await stage.users.bindInviter(session.user.id, code);
+      await stage.users.bindInviter(userId, code);
     } else {
-      attachInvite(stage.db, session.user.id, inviterUserId, stage.clock.current);
+      attachInvite(stage.db, userId, inviterUserId, stage.clock.current);
     }
   }
-  return session.user.id;
+  return userId;
 }
 
 export function stockOf(db: Stage1Db, skuId: bigint): number {

@@ -5,6 +5,7 @@ import type { UserPrincipal } from '../../common/auth/user-principal';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { MiniLoginDto } from './dto/mini-login.dto';
 import { MiniLoginPhoneDto } from './dto/mini-login-phone.dto';
+import { MiniRegisterDto } from './dto/mini-register.dto';
 import { MiniPhoneDto } from './dto/mini-phone.dto';
 import { PasswordLoginDto } from './dto/password-login.dto';
 import { PreviewLoginDto } from './dto/preview-login.dto';
@@ -22,17 +23,20 @@ export class AuthController {
     return this.users.loginWithMiniProgram(body.code);
   }
 
-  /** 一键登录/注册：登录 code + 手机号 code 同一次点按提交，手机号必填，新用户邀请码必填。 */
+  /** 一键登录（第一阶段）：手机号必选；新用户返回注册凭证，老用户直接返回会话。 */
   @Post('mini/login-phone')
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   miniLoginPhone(@Body() body: MiniLoginPhoneDto) {
-    return this.users.loginOrRegisterWithPhone(
-      body.code,
-      body.phoneCode,
-      body.nickname,
-      body.inviteCode,
-    );
+    return this.users.loginOrRegisterWithPhone(body.code, body.phoneCode, body.nickname);
+  }
+
+  /** 注册（第二阶段）：注册凭证 + 邀请码，完成建号与邀请绑定。 */
+  @Post('mini/register')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  miniRegister(@Body() body: MiniRegisterDto) {
+    return this.users.registerWithTicket(body.registerTicket, body.inviteCode);
   }
 
   @Post('preview/login')

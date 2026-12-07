@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { buildStage1 } from './support/stage1-harness';
+import { seedMiniUser } from './support/stage2-harness';
 
 const VALID_KYC = {
   realName: '张三',
@@ -9,10 +10,8 @@ const VALID_KYC = {
 
 describe('kyc and shipping addresses', () => {
   it('stores a valid submission and rejects bad name, id number, and phone', async () => {
-    const { kyc, adminUsers, users, wechat } = buildStage1();
-    wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
-    const session = await users.loginWithMiniProgram('code-a');
-    const userId = session.user.id;
+    const { kyc, adminUsers, users, wechat, db, clock } = buildStage1();
+    const userId = seedMiniUser({ db, clock, wechat }, 'code-a');
 
     expect(await kyc.isVerified(userId)).toBe(false);
     expect(await kyc.getForUser(userId)).toMatchObject({ verified: false, realName: null });
