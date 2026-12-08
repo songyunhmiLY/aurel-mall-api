@@ -1,0 +1,19 @@
+/// 素材库：后台统一上传的图片/视频，记录可直接引用的网络地址。
+/// kind: image 图片 / video 视频。provider: cos 对象存储 / database 数据库（仅图片回退）。
+/// ref: COS 对象键或数据库记录标识；删除素材时据此清理底层存储。
+model MediaAsset {
+  id              BigInt   @id @default(autoincrement())
+  kind            String   @db.VarChar(16)
+  mime            String   @db.VarChar(64)
+  sizeBytes       BigInt   @map("size_bytes")
+  url             String   @db.VarChar(1024)
+  provider        String   @db.VarChar(16)
+  ref             String   @db.VarChar(512)
+  originalName    String   @map("original_name") @db.VarChar(255)
+  uploaderAdminId BigInt   @map("uploader_admin_id")
+  createdAt       DateTime @map("created_at") @db.DateTime(3)
+
+  @@index([kind, createdAt], map: "media_assets_kind_created_idx")
+  @@index([uploaderAdminId], map: "media_assets_uploader_idx")
+  @@map("media_assets")
+}

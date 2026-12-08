@@ -4,7 +4,12 @@ import { ClockService } from '../../common/clock/clock.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { CosClientPort } from './cos.client';
 import { StorageSettingsService } from './storage-settings.service';
-import { STORAGE_IMAGE_MAX_BYTES, STORAGE_IMAGE_MIMES } from './storage.constants';
+import {
+  STORAGE_IMAGE_MAX_BYTES,
+  STORAGE_IMAGE_MIMES,
+  STORAGE_VIDEO_MAX_BYTES,
+  STORAGE_VIDEO_MIMES,
+} from './storage.constants';
 
 export interface ImageUploadResult {
   /** 可直接写进正文/商品字段的完整图片地址。 */
@@ -52,27 +57,8 @@ export class StorageService {
     if (!config) {
       return this.uploadToDatabase(file);
     }
-    const now = await this.clock.now();
-    const key = this.buildObjectKey(config.pathPrefix, now, file.mimetype);
-    try {
-      await this.cosClient.putObject({
-        credentials: {
-          secretId: config.secretId,
-          secretKey: config.secretKey,
-          bucket: config.bucket,
-          region: config.region,
-        },
-        key,
-        body: file.buffer,
-        contentType: file.mimetype,
-      });
-    } catch (error) {
-      // COS 上传失败时给出明确原因，不静默回退：避免图片散落两处难以排查。
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new BadRequestException(`对象存储上传失败：${detail}`);
-    }
-    const base = this.settings.domainBaseOf(config);
-    return { url: `${base}${key}`, provider: 'cos', ref: key };
+    // COS 上传失败时给出明确原因，不静默回退：避免图片散落两处难以排查。
+    return this.uploadToCos(file, config);
   }
 
   private async uploadToDatabase(file: {
@@ -96,6 +82,64 @@ export class StorageService {
     };
   }
 
+  /**
+   * 素材库上传：图片或视频。
+   * 图片沿用统一策略（配置 COS 走 COS，否则回退数据库）；视频一律要求 COS——
+   * 视频体积大，落数据库会拖垮 cms_images，未配置 COS 时明确报错引导先配置。
+   * 返回 kind 供上层落素材记录。
+   */
+  async uploadAsset(file: {
+    mimetype: string;
+    size: number;
+    buffer: Buffer;
+  }): Promise<ImageUploadResult & { kind: 'image' | 'video' }> {
+    if (!file || !Buffer.isBuffer(file.buffer)) {
+      throw new BadRequestException('请选择文件');
+    }
+    if ((STORAGE_VIDEO_MIMES as readonly string[]).includes(file.mimetype)) {
+      if (file.size < 1 || file.size > STORAGE_VIDEO_MAX_BYTES) {
+        throw new BadRequestException('视频大小要在 50MB 以内');
+      }
+      const config = await this.settings.readConfig();
+      if (!config) {
+        throw new BadRequestException('上传视频前请先在「设置 - 对象存储」配置 COS');
+      }
+      const result = await this.uploadToCos(file, config);
+      return { ...result, kind: 'video' };
+    }
+
+    // 非视频走图片校验与既有策略。
+    const result = await this.uploadImage(file);
+    return { ...result, kind: 'image' };
+  }
+
+  /** 上传到 COS 的公共实现，供图片和视频复用。 */
+  private async uploadToCos(
+    file: { mimetype: string; size: number; buffer: Buffer },
+    config: NonNullable<Awaited<ReturnType<StorageSettingsService['readConfig']>>>,
+  ): Promise<ImageUploadResult> {
+    const now = await this.clock.now();
+    const key = this.buildObjectKey(config.pathPrefix, now, file.mimetype);
+    try {
+      await this.cosClient.putObject({
+        credentials: {
+          secretId: config.secretId,
+          secretKey: config.secretKey,
+          bucket: config.bucket,
+          region: config.region,
+        },
+        key,
+        body: file.buffer,
+        contentType: file.mimetype,
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new BadRequestException(`对象存储上传失败：${detail}`);
+    }
+    const base = this.settings.domainBaseOf(config);
+    return { url: `${base}${key}`, provider: 'cos', ref: key };
+  }
+
   /** 对象键：{prefix}yyyy/MM/dd/{hex}.{ext}，避免覆盖且便于按日期归档。 */
   private buildObjectKey(prefix: string, now: Date, mimetype: string): string {
     const yyyy = now.getUTCFullYear().toString().padStart(4, '0');
@@ -112,4 +156,8 @@ const EXT_BY_MIME: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/x-m4v': 'm4v',
 };

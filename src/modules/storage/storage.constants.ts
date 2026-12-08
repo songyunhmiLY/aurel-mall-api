@@ -23,3 +23,12 @@ export const STORAGE_IMAGE_MIMES = [
   'image/webp',
 ] as const;
 export const STORAGE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** 视频上传限制：素材库专用，视频一律走对象存储，不落数据库。 */
+export const STORAGE_VIDEO_MIMES = [
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/x-m4v',
+] as const;
+export const STORAGE_VIDEO_MAX_BYTES = 50 * 1024 * 1024;

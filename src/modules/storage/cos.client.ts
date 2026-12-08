@@ -22,6 +22,10 @@ export abstract class CosClientPort {
     body: Buffer;
     contentType: string;
   }): Promise<CosPutResult>;
+  abstract deleteObject(input: {
+    credentials: CosCredentials;
+    key: string;
+  }): Promise<void>;
   abstract headBucket(credentials: CosCredentials): Promise<void>;
 }
 
@@ -68,6 +72,29 @@ export class CosSdkClient implements CosClientPort {
       );
     });
     return { key: input.key, etag: null };
+  }
+
+  async deleteObject(input: {
+    credentials: CosCredentials;
+    key: string;
+  }): Promise<void> {
+    const sdk = this.instance(input.credentials);
+    await new Promise<void>((resolve, reject) => {
+      sdk.deleteObject(
+        {
+          Bucket: input.credentials.bucket,
+          Region: input.credentials.region,
+          Key: input.key,
+        },
+        (error: unknown) => {
+          if (error) {
+            reject(error instanceof Error ? error : new Error(String(error)));
+            return;
+          }
+          resolve();
+        },
+      );
+    });
   }
 
   async headBucket(credentials: CosCredentials): Promise<void> {

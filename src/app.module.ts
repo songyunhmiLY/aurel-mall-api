@@ -6,6 +6,7 @@ import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
 import { AppConfigModule } from './config/app-config.module';
 import { JobsModule } from './jobs/jobs.module';
+import { AssetsModule } from './modules/assets/assets.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { CofounderPayModule } from './modules/cofounder/cofounder-pay.module';
 import { CofounderModule } from './modules/cofounder/cofounder.module';
@@ -38,6 +39,7 @@ import { WalletModule } from './modules/wallet/wallet.module';
     ClockModule,
     JobsModule,
     HealthModule,
+    AssetsModule,
     UsersModule,
     CatalogModule,
     OrdersModule,

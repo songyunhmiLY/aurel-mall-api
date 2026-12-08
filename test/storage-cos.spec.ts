@@ -27,6 +27,10 @@ class RecordingCosClient extends CosClientPort {
     return { key: input.key, etag: null };
   }
 
+  async deleteObject(): Promise<void> {
+    // 测试用：无需真实删除。
+  }
+
   async headBucket(): Promise<void> {
     this.headCalls += 1;
     if (this.failHead) {
@@ -176,5 +180,49 @@ describe('COS object storage settings and upload', () => {
     await expect(
       storage.uploadImage({ mimetype: 'image/png', size: 6 * 1024 * 1024, buffer: PNG }),
     ).rejects.toThrow(/5MB/);
+  });
+
+  it('uploads video assets to COS with an mp4 key and kind=video', async () => {
+    const { settings, storage, cos } = build();
+    await settings.update(FULL_CONFIG, 1n);
+    const video = Buffer.from('00000018667479706d703432', 'hex');
+    const result = await storage.uploadAsset({
+      mimetype: 'video/mp4',
+      size: video.length,
+      buffer: video,
+    });
+    expect(result.kind).toBe('video');
+    expect(result.provider).toBe('cos');
+    expect(result.url).toMatch(/\.mp4$/);
+    expect(cos.puts).toHaveLength(1);
+    expect(cos.puts[0]?.contentType).toBe('video/mp4');
+  });
+
+  it('requires COS for video and rejects oversized video', async () => {
+    const { storage, cos } = build();
+    await expect(
+      storage.uploadAsset({ mimetype: 'video/mp4', size: 1024, buffer: PNG }),
+    ).rejects.toThrow(/对象存储/);
+    await expect(
+      storage.uploadAsset({
+        mimetype: 'video/mp4',
+        size: 51 * 1024 * 1024,
+        buffer: PNG,
+      }),
+    ).rejects.toThrow(/50MB/);
+    expect(cos.puts).toHaveLength(0);
+  });
+
+  it('returns kind=image for image assets without changing the existing policy', async () => {
+    const { storage, prisma } = build();
+    const result = await storage.uploadAsset({
+      mimetype: 'image/png',
+      size: PNG.length,
+      buffer: PNG,
+    });
+    expect(result.kind).toBe('image');
+    expect(result.provider).toBe('database');
+    expect(result.url).toMatch(/^\/api\/v1\/uploads\/\d+$/);
+    expect(await prisma.cmsImage.count()).toBe(1);
   });
 });

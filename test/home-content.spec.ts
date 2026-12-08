@@ -23,6 +23,7 @@ function buildCms() {
   // 未配置 COS 时 StorageService 回退数据库上传，保持原有断言。
   const cosClient: CosClientPort = {
     putObject: async () => ({ key: '', etag: null }),
+    deleteObject: async () => {},
     headBucket: async () => {},
   };
   const settings = new StorageSettingsService(
