@@ -1,0 +1,20 @@
+/// 用户问题反馈。游客可提交，登录时附带 user_id 便于追溯。
+/// status: unread 未查看 / processing 处理中 / done 处理完毕。
+model Feedback {
+  id              BigInt    @id @default(autoincrement())
+  userId          BigInt?   @map("user_id")
+  content         String    @db.Text
+  contact         String?   @db.VarChar(128)
+  status          String    @default("unread") @db.VarChar(16)
+  viewedAt        DateTime? @map("viewed_at") @db.DateTime(3)
+  viewedByAdminId BigInt?   @map("viewed_by_admin_id")
+  handledAt       DateTime? @map("handled_at") @db.DateTime(3)
+  handledBy       String?   @map("handled_by") @db.VarChar(50)
+  handlingNote    String?   @map("handling_note") @db.VarChar(500)
+  createdAt       DateTime  @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @map("updated_at") @db.DateTime(3)
+
+  @@index([status, createdAt], map: "feedback_status_created_idx")
+  @@index([userId], map: "feedback_user_idx")
+  @@map("feedback")
+}

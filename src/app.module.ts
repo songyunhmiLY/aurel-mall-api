@@ -14,6 +14,7 @@ import { OpsTeamModule } from './modules/ops-team/ops-team.module';
 import { StudioModule } from './modules/studio/studio.module';
 import { CmsModule } from './modules/cms/cms.module';
 import { FinanceModule } from './modules/finance/finance.module';
+import { FeedbackModule } from './modules/feedback/feedback.module';
 import { HealthModule } from './modules/health/health.module';
 import { MessagesModule } from './modules/messages/messages.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
@@ -49,6 +50,7 @@ import { WalletModule } from './modules/wallet/wallet.module';
     WalletModule,
     CmsModule,
     FinanceModule,
+    FeedbackModule,
     RewardsModule,
     SettingsModule,
     StorageModule,
