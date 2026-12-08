@@ -1,10 +1,13 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
-import { MiniProgramTokenGuard } from '../../common/auth/mini-program-token.guard';
+import { OptionalMiniProgramTokenGuard } from '../../common/auth/optional-mini-program-token.guard';
 import { parsePage, parsePageSize, parseRouteId } from '../../common/http/parse-id';
 import { CmsService } from './cms.service';
 
+/**
+ * 首页只读内容。游客无需登录即可浏览；带了 token 时解析用户但接口本身不依赖身份。
+ */
 @Controller('home')
-@UseGuards(MiniProgramTokenGuard)
+@UseGuards(OptionalMiniProgramTokenGuard)
 export class HomePublicController {
   constructor(private readonly cms: CmsService) {}
 

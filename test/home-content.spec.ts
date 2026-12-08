@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { AdminJwtGuard } from '../src/common/auth/admin-jwt.guard';
-import { MiniProgramTokenGuard } from '../src/common/auth/mini-program-token.guard';
+import { OptionalMiniProgramTokenGuard } from '../src/common/auth/optional-mini-program-token.guard';
 import type { ClockService } from '../src/common/clock/clock.service';
 import { toJsonSafe } from '../src/common/http/api-response';
 import type { PrismaService } from '../src/common/prisma/prisma.service';
@@ -276,9 +276,9 @@ describe('homepage banners, tickers, and articles', () => {
     );
   });
 
-  it('uses the existing login guards and does not add a membership check', () => {
+  it('lets guests browse public home content via the optional guard (no membership check)', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, HomePublicController)).toEqual([
-      MiniProgramTokenGuard,
+      OptionalMiniProgramTokenGuard,
     ]);
     expect(Reflect.getMetadata(GUARDS_METADATA, HomeAdminController)).toEqual([AdminJwtGuard]);
   });

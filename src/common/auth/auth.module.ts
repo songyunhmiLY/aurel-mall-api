@@ -4,6 +4,7 @@ import { AdminJwtGuard } from './admin-jwt.guard';
 import { AdminTokenService } from './admin-token.service';
 import { MiniProgramTokenGuard } from './mini-program-token.guard';
 import { MiniProgramTokenService } from './mini-program-token.service';
+import { OptionalMiniProgramTokenGuard } from './optional-mini-program-token.guard';
 
 /**
  * 管理端登录：单一管理员角色。
@@ -12,7 +13,19 @@ import { MiniProgramTokenService } from './mini-program-token.service';
  */
 @Module({
   imports: [ClockModule],
-  providers: [AdminJwtGuard, AdminTokenService, MiniProgramTokenGuard, MiniProgramTokenService],
-  exports: [AdminJwtGuard, AdminTokenService, MiniProgramTokenGuard, MiniProgramTokenService],
+  providers: [
+    AdminJwtGuard,
+    AdminTokenService,
+    MiniProgramTokenGuard,
+    OptionalMiniProgramTokenGuard,
+    MiniProgramTokenService,
+  ],
+  exports: [
+    AdminJwtGuard,
+    AdminTokenService,
+    MiniProgramTokenGuard,
+    OptionalMiniProgramTokenGuard,
+    MiniProgramTokenService,
+  ],
 })
 export class AuthModule {}
