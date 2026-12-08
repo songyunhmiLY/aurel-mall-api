@@ -76,9 +76,7 @@ export class RedPacketService {
       const existing = await tx.redPacketSignup.findFirst({ where: { userId, bizDate } });
       if (!existing) {
         const quote = await this.quoteIn(tx, userId);
-        if (!user.member || !quote.moneyEligible) {
-          throw new ForbiddenException('不具备资格');
-        }
+        this.requireSignupEligible(user, quote);
         try {
           await tx.redPacketSignup.create({
             data: { userId, bizDate, signedAt: now, createdAt: now },
@@ -277,9 +275,20 @@ export class RedPacketService {
       where: { userId: user.id, bizDate },
     });
     return {
-      eligible: user.member && quote.moneyEligible,
+      eligible: this.isSignupEligible(user, quote),
       signedUpToday: signup !== null,
     };
+  }
+
+  private isSignupEligible(user: User, quote: WelfareQuote): boolean {
+    return user.member && quote.moneyEligible;
+  }
+
+  /** 报名提交必须在事务内重新判断，不能信任页面缓存的资格状态。 */
+  private requireSignupEligible(user: User, quote: WelfareQuote): void {
+    if (!this.isSignupEligible(user, quote)) {
+      throw new ForbiddenException('暂不具备报名资格，无法报名');
+    }
   }
 
   private async quoteIn(db: Db, userId: bigint): Promise<WelfareQuote> {

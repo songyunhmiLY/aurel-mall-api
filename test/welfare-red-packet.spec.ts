@@ -193,7 +193,8 @@ describe('welfare red packet', () => {
     stage.clock.current = APR1_1000;
     const buyer = await loginBuyer(stage, 'mix', rootId);
     await expect(stage.redPackets.signup(buyer)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(stage.redPackets.signup(buyer)).rejects.toThrow('不具备资格');
+    await expect(stage.redPackets.signup(buyer)).rejects.toThrow('暂不具备报名资格，无法报名');
+    expect(stage.db.redPacketSignup.rows.filter((row) => row.userId === buyer)).toHaveLength(0);
 
     const product = await startupProduct(stage, '创业装', 10);
     await credit(stage, buyer, 'points', 100);
@@ -206,7 +207,7 @@ describe('welfare red packet', () => {
       eligible: false,
       signedUpToday: false,
     });
-    await expect(stage.redPackets.signup(buyer)).rejects.toThrow('不具备资格');
+    await expect(stage.redPackets.signup(buyer)).rejects.toThrow('暂不具备报名资格，无法报名');
 
     const mall = await stage.catalog.create({
       zone: PRODUCT_ZONE_MALL,
@@ -418,7 +419,7 @@ describe('welfare red packet', () => {
       eligible: false,
       signedUpToday: false,
     });
-    await expect(stage.redPackets.signup(buyer)).rejects.toThrow('不具备资格');
+    await expect(stage.redPackets.signup(buyer)).rejects.toThrow('暂不具备报名资格，无法报名');
 
     const paused = await stage.welfareAdmin.listParticipants({
       userId: buyer,
