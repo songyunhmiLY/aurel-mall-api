@@ -7,6 +7,7 @@ import {
   normalizePhone,
 } from '../src/modules/sms/sms-code.service';
 import { createSmsSender, type SmsSender } from '../src/modules/sms/sms-sender';
+import { WeiquSmsSender } from '../src/modules/sms/weiqu-sms.sender';
 import { stage1Env } from './support/stage1-harness';
 
 const PHONE = '13800138000';
@@ -203,6 +204,12 @@ describe('SMS sender strategy', () => {
   it('reserves tencent until its filing is approved', async () => {
     const sender = createSmsSender(stage1Env({ smsProvider: 'tencent' }), fakeClock);
     await expect(sender.sendVerificationCode(input)).rejects.toThrow('腾讯云短信通道待报备完成后启用');
+  });
+
+  it('builds the weiqu implementation when configured', () => {
+    expect(createSmsSender(stage1Env({ smsProvider: 'weiqu' }), fakeClock)).toBeInstanceOf(
+      WeiquSmsSender,
+    );
   });
 
   it('builds the aliyun implementation when configured', () => {

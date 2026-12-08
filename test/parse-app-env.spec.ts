@@ -262,10 +262,29 @@ describe('sms provider config', () => {
   it('defaults to none and keeps all channel parameters optional', () => {
     const env = parseAppEnv(example);
     expect(env.smsProvider).toBe('none');
+    expect(env.weiquSmsUserId).toBeNull();
+    expect(env.weiquSmsSignName).toBeNull();
+    expect(env.weiquSmsEndpoint).toBe('http://smsapi.weiqucloud.com/sms/httpSmsInterface2');
     expect(env.aliyunSmsAccessKeyId).toBeNull();
     expect(env.aliyunSmsSignName).toBeNull();
     expect(env.aliyunSmsRegionId).toBe('cn-hangzhou');
     expect(env.tencentSmsRegion).toBe('ap-guangzhou');
+  });
+
+  it('reads weiqu credentials', () => {
+    const env = parseAppEnv({
+      ...example,
+      SMS_PROVIDER: 'weiqu',
+      WEIQU_SMS_USER_ID: 'uid',
+      WEIQU_SMS_ACCOUNT: 'acct',
+      WEIQU_SMS_PASSWORD: 'pwd',
+      WEIQU_SMS_SIGN_NAME: '长沙小蛙科技',
+    });
+    expect(env.smsProvider).toBe('weiqu');
+    expect(env.weiquSmsUserId).toBe('uid');
+    expect(env.weiquSmsAccount).toBe('acct');
+    expect(env.weiquSmsPassword).toBe('pwd');
+    expect(env.weiquSmsSignName).toBe('长沙小蛙科技');
   });
 
   it('reads aliyun credentials and rejects an unknown provider', () => {

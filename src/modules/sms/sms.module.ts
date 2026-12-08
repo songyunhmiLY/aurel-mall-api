@@ -6,8 +6,9 @@ import { SmsCodeService } from './sms-code.service';
 import { createSmsSender, SMS_SENDER } from './sms-sender';
 
 /**
- * 短信能力模块。SMS_SENDER 是策略注入点：当前注册阿里云实现，
- * 腾讯云报备完成后只需新增 TencentSmsSender 并在 createSmsSender 里注册。
+ * 短信能力模块。SMS_SENDER 是策略注入点：由 createSmsSender 按 SMS_PROVIDER
+ * 选择微趣云（weiqu，当前使用）或阿里云（aliyun，备选）；腾讯云报备完成后
+ * 只需新增 TencentSmsSender 并在 createSmsSender 里注册，业务层零改动。
  */
 @Module({
   imports: [ClockModule],

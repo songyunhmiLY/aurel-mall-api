@@ -18,8 +18,14 @@ export interface AppEnv {
   corsOrigins: string[];
   wechatMiniAppId: string | null;
   wechatMiniAppSecret: string | null;
-  /** 短信验证码通道。aliyun 已实现；tencent 待报备完成后接入。 */
-  smsProvider: 'aliyun' | 'tencent' | 'none';
+  /** 短信验证码通道。weiqu（微趣云）和 aliyun 已实现；tencent 待报备完成后接入。 */
+  smsProvider: 'weiqu' | 'aliyun' | 'tencent' | 'none';
+  /** 微趣云短信（HTTP 明文 content 通道）。凭据与签名只从环境变量读取。 */
+  weiquSmsUserId: string | null;
+  weiquSmsAccount: string | null;
+  weiquSmsPassword: string | null;
+  weiquSmsSignName: string | null;
+  weiquSmsEndpoint: string;
   aliyunSmsAccessKeyId: string | null;
   aliyunSmsAccessKeySecret: string | null;
   aliyunSmsSignName: string | null;
@@ -209,6 +215,11 @@ function readCorsOrigins(source: NodeJS.ProcessEnv): string[] {
 function readSmsConfig(source: NodeJS.ProcessEnv): Pick<
   AppEnv,
   | 'smsProvider'
+  | 'weiquSmsUserId'
+  | 'weiquSmsAccount'
+  | 'weiquSmsPassword'
+  | 'weiquSmsSignName'
+  | 'weiquSmsEndpoint'
   | 'aliyunSmsAccessKeyId'
   | 'aliyunSmsAccessKeySecret'
   | 'aliyunSmsSignName'
@@ -222,11 +233,18 @@ function readSmsConfig(source: NodeJS.ProcessEnv): Pick<
   | 'tencentSmsRegion'
 > {
   const rawProvider = readOptional(source, 'SMS_PROVIDER')?.toLowerCase() ?? 'none';
-  if (!['none', 'aliyun', 'tencent'].includes(rawProvider)) {
-    throw new Error('SMS_PROVIDER 只能是 none、aliyun 或 tencent');
+  if (!['none', 'weiqu', 'aliyun', 'tencent'].includes(rawProvider)) {
+    throw new Error('SMS_PROVIDER 只能是 none、weiqu、aliyun 或 tencent');
   }
   return {
     smsProvider: rawProvider as AppEnv['smsProvider'],
+    weiquSmsUserId: readOptional(source, 'WEIQU_SMS_USER_ID'),
+    weiquSmsAccount: readOptional(source, 'WEIQU_SMS_ACCOUNT'),
+    weiquSmsPassword: readOptional(source, 'WEIQU_SMS_PASSWORD'),
+    weiquSmsSignName: readOptional(source, 'WEIQU_SMS_SIGN_NAME'),
+    weiquSmsEndpoint:
+      readOptional(source, 'WEIQU_SMS_ENDPOINT') ??
+      'http://smsapi.weiqucloud.com/sms/httpSmsInterface2',
     aliyunSmsAccessKeyId: readOptional(source, 'ALIYUN_SMS_ACCESS_KEY_ID'),
     aliyunSmsAccessKeySecret: readOptional(source, 'ALIYUN_SMS_ACCESS_KEY_SECRET'),
     aliyunSmsSignName: readOptional(source, 'ALIYUN_SMS_SIGN_NAME'),

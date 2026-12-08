@@ -1,6 +1,7 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import type { AppEnv } from '../../config/app-env';
 import { AliyunSmsSender } from './aliyun-sms.sender';
+import { WeiquSmsSender } from './weiqu-sms.sender';
 
 /**
  * 短信发送策略。业务层只依赖这个接口，切换服务商时替换 provider 注册即可，
@@ -25,10 +26,13 @@ export interface SmsSender {
 }
 
 /**
- * 阿里云短信通道已实现；腾讯云短信仍在报备，先在配置层留出参数位，
+ * 当前使用微趣云（weiqu）通道；阿里云实现保留作为备选，腾讯云短信仍在报备，
  * 报备完成后新增一个 TencentSmsSender 并在这里注册即可。
  */
 export function createSmsSender(env: AppEnv, clock: SmsClock): SmsSender {
+  if (env.smsProvider === 'weiqu') {
+    return new WeiquSmsSender(env);
+  }
   if (env.smsProvider === 'aliyun') {
     return new AliyunSmsSender(env, clock);
   }
