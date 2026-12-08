@@ -80,6 +80,43 @@ describe('AssetsService', () => {
     });
   });
 
+  it('normalizes legacy mojibake names before persistence and when listing history', async () => {
+    const { service, storage, mediaAsset } = build();
+    const legacyName = Buffer.from('春节礼盒.png', 'utf8').toString('latin1');
+    (storage.uploadAsset as jest.Mock).mockResolvedValue({
+      url: ROW.url,
+      provider: 'cos',
+      ref: ROW.ref,
+      kind: 'image',
+    });
+    mediaAsset.create.mockResolvedValue({ ...ROW, originalName: '春节礼盒.png' });
+
+    const uploaded = await service.upload(
+      { mimetype: 'image/png', size: 4, buffer: Buffer.from('png!') },
+      legacyName,
+      7n,
+    );
+    expect(mediaAsset.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ originalName: '春节礼盒.png' }),
+    });
+    expect(uploaded.originalName).toBe('春节礼盒.png');
+
+    mediaAsset.count.mockResolvedValue(1);
+    mediaAsset.findMany.mockResolvedValue([{ ...ROW, originalName: legacyName }]);
+    const legacySearch = Buffer.from('春节礼盒', 'utf8').toString('latin1');
+    const listed = await service.list({ search: '春节礼盒' });
+    expect(listed.items[0]?.originalName).toBe('春节礼盒.png');
+    expect(mediaAsset.count).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { originalName: { contains: '春节礼盒' } },
+          { url: { contains: '春节礼盒' } },
+          { originalName: { contains: legacySearch } },
+        ],
+      },
+    });
+  });
+
   it('rejects a missing file before calling storage', async () => {
     const { service, storage } = build();
     await expect(service.upload(undefined, '', 7n)).rejects.toThrow(BadRequestException);

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { ClockService } from '../../common/clock/clock.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { parsePage, parsePageSize, parseRouteId } from '../../common/http/parse-id';
+import { normalizeUploadFileName } from '../../common/uploads/file-name';
 import { CosClientPort } from '../storage/cos.client';
 import { StorageService } from '../storage/storage.service';
 import { StorageSettingsService } from '../storage/storage-settings.service';
@@ -62,7 +63,7 @@ export class AssetsService {
           url: uploaded.url,
           provider: uploaded.provider,
           ref: uploaded.ref,
-          originalName: (originalName || '未命名文件').slice(0, 255),
+          originalName: normalizeUploadFileName(originalName || '未命名文件').slice(0, 255),
           uploaderAdminId: adminId,
           createdAt: await this.clock.now(),
         },
@@ -108,12 +109,19 @@ export class AssetsService {
     if (query.kind === 'image' || query.kind === 'video') {
       where.kind = query.kind;
     }
-    const search = query.search?.trim();
+    const search = normalizeUploadFileName(query.search?.trim() || '');
     if (search) {
       where.OR = [
         { originalName: { contains: search } },
         { url: { contains: search } },
       ];
+      // 兼容修复前已按 latin1 入库的历史文件名，使用中文关键词仍可搜索到。
+      if (/[^\x00-\x7F]/.test(search)) {
+        const legacyName = Buffer.from(search, 'utf8').toString('latin1');
+        if (legacyName !== search) {
+          where.OR.push({ originalName: { contains: legacyName } });
+        }
+      }
     }
     const [total, rows] = await Promise.all([
       this.prisma.mediaAsset.count({ where }),
@@ -183,7 +191,7 @@ function toView(row: {
     url: row.url,
     provider: row.provider === 'cos' ? 'cos' : 'database',
     ref: row.ref,
-    originalName: row.originalName,
+    originalName: normalizeUploadFileName(row.originalName),
     uploaderAdminId: row.uploaderAdminId,
     createdAt: row.createdAt.toISOString(),
   };
