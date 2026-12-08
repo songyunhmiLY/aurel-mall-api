@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AdminJwtGuard } from '../../common/auth/admin-jwt.guard';
@@ -48,6 +48,11 @@ export class AdminFeedbackController {
   @Get(':id')
   detail(@Param('id') id: string, @CurrentAdmin() admin: AdminPrincipal) {
     return this.feedback.detail(id, admin.id);
+  }
+
+  @Delete(':id')
+  async remove(@Param('id') id: string) {
+    return this.feedback.remove(id);
   }
 
   @Post(':id/handle')

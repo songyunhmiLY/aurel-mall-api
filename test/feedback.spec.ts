@@ -26,6 +26,7 @@ function build() {
     findMany: jest.fn(),
     findUnique: jest.fn(),
     updateMany: jest.fn(),
+    deleteMany: jest.fn(),
   };
   const prisma = { feedback } as unknown as PrismaService;
   const clock = { now: jest.fn().mockResolvedValue(NOW) } as unknown as ClockService;
@@ -105,6 +106,31 @@ describe('FeedbackService', () => {
     feedback.updateMany.mockResolvedValue({ count: 0 });
     feedback.findUnique.mockResolvedValue({ ...ROW, status: 'done' });
     expect((await service.detail('3', 7n)).status).toBe('done');
+  });
+
+  it('deletes processing feedback', async () => {
+    const { service, feedback } = build();
+    feedback.deleteMany.mockResolvedValue({ count: 1 });
+    await expect(service.remove('3')).resolves.toEqual({ deleted: true });
+    expect(feedback.deleteMany).toHaveBeenCalledWith({ where: { id: 3n, status: 'processing' } });
+  });
+
+  it('rejects deleting unread or done feedback', async () => {
+    const { service, feedback } = build();
+    feedback.deleteMany.mockResolvedValue({ count: 0 });
+    feedback.findUnique.mockResolvedValueOnce(ROW).mockResolvedValueOnce({ ...ROW, status: 'done' });
+    await expect(service.remove('3')).rejects.toThrow('仅处理中的反馈可以删除');
+    await expect(service.remove('3')).rejects.toThrow('仅处理中的反馈可以删除');
+    expect(feedback.deleteMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects deleting missing feedback and invalid ids', async () => {
+    const { service, feedback } = build();
+    feedback.deleteMany.mockResolvedValue({ count: 0 });
+    feedback.findUnique.mockResolvedValue(null);
+    await expect(service.remove('99')).rejects.toThrow(NotFoundException);
+    await expect(service.remove('bad')).rejects.toThrow(BadRequestException);
+    expect(feedback.deleteMany).toHaveBeenCalledTimes(1);
   });
 
   it('requires staff name and note before completing feedback', async () => {

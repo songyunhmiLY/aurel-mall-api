@@ -104,6 +104,15 @@ export class FeedbackService {
     return toView(row);
   }
 
+  async remove(rawId: string): Promise<{ deleted: boolean }> {
+    const id = parseRouteId(rawId);
+    const result = await this.prisma.feedback.deleteMany({ where: { id, status: 'processing' } });
+    if (result.count > 0) return { deleted: true };
+    const existing = await this.prisma.feedback.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('反馈不存在');
+    throw new BadRequestException('仅处理中的反馈可以删除');
+  }
+
   async handle(
     rawId: string,
     handledBy: string,
