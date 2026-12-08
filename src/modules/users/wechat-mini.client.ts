@@ -137,6 +137,11 @@ function readUnionId(value: unknown): string | null {
   return trimmed;
 }
 
+/**
+ * 微信手机号组件返回的号码，统一成 H5 短信登录用的 11 位大陆号码。
+ * 手机号现在是全局唯一登录键，带国家码/分隔符的写法必须先规范化，
+ * 否则同一个真实号码会被当成两个账号。
+ */
 function readPhone(value: unknown): string | null {
   if (typeof value !== 'object' || value === null) {
     return null;
@@ -144,14 +149,18 @@ function readPhone(value: unknown): string | null {
   const record = value as Record<string, unknown>;
   const pure = record.purePhoneNumber;
   const full = record.phoneNumber;
-  const phone =
+  const raw =
     typeof pure === 'string' && pure.trim() !== ''
       ? pure.trim()
       : typeof full === 'string'
         ? full.trim()
         : '';
-  if (phone.length < 1 || phone.length > 32) {
+  if (raw.length < 1 || raw.length > 32) {
     return null;
   }
-  return phone;
+  const normalized = raw.replace(/[\s-]/g, '').replace(/^(?:\+86|0086|86)/, '');
+  if (!/^1[3-9]\d{9}$/.test(normalized)) {
+    return null;
+  }
+  return normalized;
 }

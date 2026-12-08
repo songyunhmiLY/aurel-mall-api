@@ -258,6 +258,30 @@ describe('locked runtime config', () => {
   });
 });
 
+describe('sms provider config', () => {
+  it('defaults to none and keeps all channel parameters optional', () => {
+    const env = parseAppEnv(example);
+    expect(env.smsProvider).toBe('none');
+    expect(env.aliyunSmsAccessKeyId).toBeNull();
+    expect(env.aliyunSmsSignName).toBeNull();
+    expect(env.aliyunSmsRegionId).toBe('cn-hangzhou');
+    expect(env.tencentSmsRegion).toBe('ap-guangzhou');
+  });
+
+  it('reads aliyun credentials and rejects an unknown provider', () => {
+    const env = parseAppEnv({
+      ...example,
+      SMS_PROVIDER: 'ALIYUN',
+      ALIYUN_SMS_ACCESS_KEY_ID: 'ak',
+      ALIYUN_SMS_TEMPLATE_CODE: 'SMS_1',
+    });
+    expect(env.smsProvider).toBe('aliyun');
+    expect(env.aliyunSmsAccessKeyId).toBe('ak');
+    expect(env.aliyunSmsTemplateCode).toBe('SMS_1');
+    expect(() => parseAppEnv({ ...example, SMS_PROVIDER: 'unknown' })).toThrow(/SMS_PROVIDER/);
+  });
+});
+
 describe('cors and secret hardening', () => {
   it('keeps CORS off when no origin is listed', () => {
     expect(parseAppEnv({ ...example, CORS_ORIGINS: '' }).corsOrigins).toEqual([]);

@@ -351,7 +351,7 @@ export class Stage1Db {
   private readonly txScope = new AsyncLocalStorage<TxScope>();
   private readonly userLockTail = new Map<string, Promise<void>>();
 
-  readonly user = new MemoryTable([['inviteCode']]);
+  readonly user = new MemoryTable([['inviteCode'], ['phone']]);
   readonly adminSetting = new MemoryTable([['settingKey']]);
   readonly userIdentity = new MemoryTable([['provider', 'identifier']]);
   readonly userKyc = new MemoryTable([['userId']]);

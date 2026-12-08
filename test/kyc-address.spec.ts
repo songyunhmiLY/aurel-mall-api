@@ -10,7 +10,7 @@ const VALID_KYC = {
 
 describe('kyc and shipping addresses', () => {
   it('stores a valid submission and rejects bad name, id number, and phone', async () => {
-    const { kyc, adminUsers, users, wechat, db, clock } = buildStage1();
+    const { kyc, adminUsers, wechat, db, clock } = buildStage1();
     const userId = seedMiniUser({ db, clock, wechat }, 'code-a');
 
     expect(await kyc.isVerified(userId)).toBe(false);

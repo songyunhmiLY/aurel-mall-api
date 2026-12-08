@@ -12,6 +12,7 @@ import { TreesService } from '../../src/modules/rewards/trees/trees.service';
 import { KycService } from '../../src/modules/users/kyc.service';
 import { UsersService } from '../../src/modules/users/users.service';
 import type { WechatMiniClient } from '../../src/modules/users/wechat-mini.client';
+import type { SmsCodeService } from '../../src/modules/sms/sms-code.service';
 import { Stage1Db } from './stage1-db';
 
 export const UNIT_PRICE_FEN = 100_000;
@@ -58,8 +59,30 @@ export class FakeWechat {
   }
 }
 
+/** 内存短信验证码替身。固定验证码 123456，记录发送与消费，供 H5 登录/注册单测使用。 */
+export class FakeSmsCodes {
+  readonly sent: string[] = [];
+  readonly consumed: string[] = [];
+  failVerify = false;
+
+  async sendCode(phone: string): Promise<{ expiresInSeconds: number }> {
+    this.sent.push(phone);
+    return { expiresInSeconds: 300 };
+  }
+
+  async verifyCode(_phone: string, code: string): Promise<void> {
+    if (this.failVerify || code !== '123456') {
+      throw new BadRequestException('验证码不正确');
+    }
+  }
+
+  async consumeCode(phone: string): Promise<void> {
+    this.consumed.push(phone);
+  }
+}
+
 export function stage1Env(overrides: Partial<AppEnv> = {}): AppEnv {
-  return {
+  const env: AppEnv = {
     nodeEnv: 'test',
     port: 3000,
     databaseUrl: 'mysql://u:p@127.0.0.1:3306/db',
@@ -77,10 +100,23 @@ export function stage1Env(overrides: Partial<AppEnv> = {}): AppEnv {
     wechatPayNotifyUrl: null,
     wechatMiniAppId: 'wx-test-app',
     wechatMiniAppSecret: 'test-mini-secret',
+    smsProvider: 'none',
+    aliyunSmsAccessKeyId: null,
+    aliyunSmsAccessKeySecret: null,
+    aliyunSmsSignName: null,
+    aliyunSmsTemplateCode: null,
+    aliyunSmsRegionId: 'cn-hangzhou',
+    tencentSmsSecretId: null,
+    tencentSmsSecretKey: null,
+    tencentSmsAppId: null,
+    tencentSmsSignName: null,
+    tencentSmsTemplateId: null,
+    tencentSmsRegion: 'ap-guangzhou',
     marketingManagerMarketThresholdDefault: '2000000',
     locked: lockedConfig(UNIT_PRICE_FEN),
-    ...overrides,
   };
+  // 用 assign 而不是展开 overrides：避免 Partial 的可选属性把完整 env 的字段类型放宽成 undefined。
+  return Object.assign(env, overrides);
 }
 
 export function lockedConfig(startupZoneUnitPriceFen: number): LockedRuntimeConfig {
@@ -124,7 +160,7 @@ export function lockedConfig(startupZoneUnitPriceFen: number): LockedRuntimeConf
   });
 }
 
-export function buildStage1(env: AppEnv = stage1Env()) {
+export function buildStage1(env: AppEnv = stage1Env(), smsCodes = new FakeSmsCodes()) {
   const db = new Stage1Db();
   const clock = new MutableClock();
   const tokens = new MiniProgramTokenService(clock as unknown as ClockService, env);
@@ -137,6 +173,7 @@ export function buildStage1(env: AppEnv = stage1Env()) {
     tokens,
     wechat as unknown as WechatMiniClient,
     settings,
+    smsCodes as unknown as SmsCodeService,
     env,
   );
   const kyc = new KycService(prisma, clock as unknown as ClockService);
@@ -148,5 +185,5 @@ export function buildStage1(env: AppEnv = stage1Env()) {
     kyc,
     new TreesService(),
   );
-  return { db, clock, env, tokens, wechat, users, kyc, addresses, catalog, adminUsers, settings };
+  return { db, clock, env, tokens, wechat, smsCodes, users, kyc, addresses, catalog, adminUsers, settings };
 }

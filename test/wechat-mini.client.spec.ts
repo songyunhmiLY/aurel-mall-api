@@ -68,6 +68,24 @@ describe('wechat mini program client', () => {
     const init = fetchMock.mock.calls[1]?.[1];
     expect(init?.body).toBe(JSON.stringify({ code: 'phone-code' }));
   });
+
+  it('normalizes a country-code number when purePhoneNumber is absent', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ access_token: 'token-1', expires_in: 7200 }))
+      .mockResolvedValueOnce(
+        json({ errcode: 0, phone_info: { phoneNumber: '+86 138-0013-8000' } }),
+      );
+    const client = new WechatMiniClient(stage1Env());
+    await expect(client.exchangePhoneCode('phone-code')).resolves.toBe('13800138000');
+  });
+
+  it('rejects a number that is not a mainland mobile number', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ access_token: 'token-1', expires_in: 7200 }))
+      .mockResolvedValueOnce(json({ errcode: 0, phone_info: { purePhoneNumber: '12345' } }));
+    const client = new WechatMiniClient(stage1Env());
+    await expect(client.exchangePhoneCode('phone-code')).rejects.toThrow('微信手机号获取失败');
+  });
 });
 
 function json(body: unknown): Response {

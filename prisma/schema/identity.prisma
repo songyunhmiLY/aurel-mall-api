@@ -1,12 +1,13 @@
-/// 经销商用户。小程序登录键是 user_identities 里的 wechat_mini openid，不是手机号。
+/// 经销商用户。小程序登录键是 user_identities 里的 wechat_mini openid；H5 登录键是唯一的 phone。
 /// status: active / disabled。停用只拒绝登录，不取消会员资格，也不释放市场树席位。
 model User {
   id        BigInt   @id @default(autoincrement())
   status    String   @db.VarChar(32)
   nickname  String   @db.VarChar(64)
   avatarUrl String?  @map("avatar_url") @db.VarChar(512)
-  /// 微信手机号快速验证绑定的号码。不是登录唯一键，不用于合并账号，允许重复。
-  phone      String?  @db.VarChar(32)
+  /// H5 短信登录键，全局唯一。小程序手机号授权也写到这里；同一号码不能属于两个账号。
+  /// NULL 表示尚未绑定手机号（根账户、后台空白用户等），MySQL 唯一索引允许多个 NULL。
+  phone      String?  @unique(map: "users_phone_uq") @db.VarChar(32)
   /// 非会员为空。第一次入座时写入唯一 6 位数字邀请码。根账户固定为 000000。
   inviteCode String?  @unique(map: "users_invite_code_uq") @map("invite_code") @db.VarChar(32)
   /// 有市场席位即为会员。与 seated 在同一次写入里维护，避免每次判断都查席位表。
@@ -19,13 +20,13 @@ model User {
   updatedAt DateTime @map("updated_at") @db.DateTime(3)
 
   @@index([status], map: "users_status_idx")
-  @@index([phone], map: "users_phone_idx")
   @@map("users")
 }
 
 /// 同一用户可挂多种身份。登录只认下面这些 provider 里已经实现的那一种。
 /// wechat_mini：小程序 openid，本阶段的正式登录键。
-/// wechat_oa / wechat_web / sms_phone：预留，不实现登录。分别留给公众号 OAuth、网站应用 OAuth、短信登录。
+/// wechat_oa / wechat_web：预留，不实现登录，分别留给公众号 OAuth、网站应用 OAuth。
+/// H5 短信登录直接用 users.phone 唯一键，不新增身份行。
 /// preview：仅 ALLOW_PREVIEW_AUTH 打开时的开发预览身份，不是正式 H5 登录。
 /// system_root：标记预置根账户，不能用来登录。
 /// union_id 只留存微信返回的 unionid，不参与查找或合并。不同入口的 openid 在以后绑定 unionid 之前不是同一人。

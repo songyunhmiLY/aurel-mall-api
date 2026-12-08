@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { buildStage2, graftMarket, marketNode, loginBuyer } from './support/stage2-harness';
 import type { Stage1Db } from './support/stage1-db';

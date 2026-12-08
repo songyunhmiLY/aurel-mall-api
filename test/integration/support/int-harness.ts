@@ -59,7 +59,8 @@ import { CashLedgerService } from '../../../src/modules/wallet/cash-ledger.servi
 import { BankAccountService } from '../../../src/modules/wallet/bank-account.service';
 import { WalletService } from '../../../src/modules/wallet/wallet.service';
 import { WithdrawalService } from '../../../src/modules/wallet/withdrawal.service';
-import { FakeWechat, lockedConfig, stage1Env } from '../../support/stage1-harness';
+import { FakeSmsCodes, FakeWechat, lockedConfig, stage1Env } from '../../support/stage1-harness';
+import type { SmsCodeService } from '../../../src/modules/sms/sms-code.service';
 
 /** 可变固定时钟，实现 ClockService 在业务里实际被调用的全部方法。 */
 export class IntegrationClock {
@@ -128,6 +129,7 @@ export function buildIntHarness(databaseUrl: string) {
     tokens,
     wechat as unknown as WechatMiniClient,
     new SettingsService(prisma, clock, env),
+    new FakeSmsCodes() as unknown as SmsCodeService,
     env,
   );
   const kyc = new KycService(prisma, clock);
@@ -315,12 +317,9 @@ export async function loginBuyer(
   inviterUserId: bigint,
 ): Promise<bigint> {
   stage.wechat.logins.set(subject, { openid: `openid-${subject}`, unionid: null });
-  // 手机号只要唯一即可，测试里按 subject 排一个稳定号。
-  const digits = subject.replace(/\D/g, '') || '1';
-  stage.wechat.phones.set(
-    `phone-${subject}`,
-    `139${digits.padStart(8, '0').slice(-8)}${intPhoneSeq++ % 10}`,
-  );
+  // 手机号必须是规范的 11 位大陆号码：注册凭证会校验格式，也要和 H5 短信登录共用同一格式。
+  // 用全局递增序号保证唯一，不依赖 subject。
+  stage.wechat.phones.set(`phone-${subject}`, `138${String(intPhoneSeq++).padStart(8, '0')}`);
   // 两阶段注册：一键登录拿注册凭证，再用邀请人的邀请码完成注册。
   const login = await stage.users.loginOrRegisterWithPhone(subject, `phone-${subject}`);
   if (login.status !== 'need_register') {

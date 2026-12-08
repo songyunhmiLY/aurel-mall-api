@@ -18,6 +18,19 @@ export interface AppEnv {
   corsOrigins: string[];
   wechatMiniAppId: string | null;
   wechatMiniAppSecret: string | null;
+  /** 短信验证码通道。aliyun 已实现；tencent 待报备完成后接入。 */
+  smsProvider: 'aliyun' | 'tencent' | 'none';
+  aliyunSmsAccessKeyId: string | null;
+  aliyunSmsAccessKeySecret: string | null;
+  aliyunSmsSignName: string | null;
+  aliyunSmsTemplateCode: string | null;
+  aliyunSmsRegionId: string;
+  tencentSmsSecretId: string | null;
+  tencentSmsSecretKey: string | null;
+  tencentSmsAppId: string | null;
+  tencentSmsSignName: string | null;
+  tencentSmsTemplateId: string | null;
+  tencentSmsRegion: string;
   adminBootstrapUsername: string | null;
   adminBootstrapPassword: string | null;
   adminBootstrapDisplayName: string | null;
@@ -47,6 +60,7 @@ export function parseAppEnv(source: NodeJS.ProcessEnv): AppEnv {
     corsOrigins: readCorsOrigins(source),
     wechatMiniAppId: readOptional(source, 'WECHAT_MINI_APP_ID'),
     wechatMiniAppSecret: readOptional(source, 'WECHAT_MINI_APP_SECRET'),
+    ...readSmsConfig(source),
     ...readAdminBootstrap(source),
     wechatPayNotifyUrl: readNotifyUrl(source),
     marketingManagerMarketThresholdDefault: readThresholdDefault(source),
@@ -189,6 +203,42 @@ function readCorsOrigins(source: NodeJS.ProcessEnv): string[] {
     }
   }
   return origins;
+}
+
+/** 短信通道参数允许留空：未启用短信登录时不应阻塞服务启动。 */
+function readSmsConfig(source: NodeJS.ProcessEnv): Pick<
+  AppEnv,
+  | 'smsProvider'
+  | 'aliyunSmsAccessKeyId'
+  | 'aliyunSmsAccessKeySecret'
+  | 'aliyunSmsSignName'
+  | 'aliyunSmsTemplateCode'
+  | 'aliyunSmsRegionId'
+  | 'tencentSmsSecretId'
+  | 'tencentSmsSecretKey'
+  | 'tencentSmsAppId'
+  | 'tencentSmsSignName'
+  | 'tencentSmsTemplateId'
+  | 'tencentSmsRegion'
+> {
+  const rawProvider = readOptional(source, 'SMS_PROVIDER')?.toLowerCase() ?? 'none';
+  if (!['none', 'aliyun', 'tencent'].includes(rawProvider)) {
+    throw new Error('SMS_PROVIDER 只能是 none、aliyun 或 tencent');
+  }
+  return {
+    smsProvider: rawProvider as AppEnv['smsProvider'],
+    aliyunSmsAccessKeyId: readOptional(source, 'ALIYUN_SMS_ACCESS_KEY_ID'),
+    aliyunSmsAccessKeySecret: readOptional(source, 'ALIYUN_SMS_ACCESS_KEY_SECRET'),
+    aliyunSmsSignName: readOptional(source, 'ALIYUN_SMS_SIGN_NAME'),
+    aliyunSmsTemplateCode: readOptional(source, 'ALIYUN_SMS_TEMPLATE_CODE'),
+    aliyunSmsRegionId: readOptional(source, 'ALIYUN_SMS_REGION_ID') ?? 'cn-hangzhou',
+    tencentSmsSecretId: readOptional(source, 'TENCENT_SMS_SECRET_ID'),
+    tencentSmsSecretKey: readOptional(source, 'TENCENT_SMS_SECRET_KEY'),
+    tencentSmsAppId: readOptional(source, 'TENCENT_SMS_APP_ID'),
+    tencentSmsSignName: readOptional(source, 'TENCENT_SMS_SIGN_NAME'),
+    tencentSmsTemplateId: readOptional(source, 'TENCENT_SMS_TEMPLATE_ID'),
+    tencentSmsRegion: readOptional(source, 'TENCENT_SMS_REGION') ?? 'ap-guangzhou',
+  };
 }
 
 function readThresholdDefault(source: NodeJS.ProcessEnv): string {

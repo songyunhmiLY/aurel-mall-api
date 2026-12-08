@@ -9,6 +9,7 @@ import { MiniRegisterDto } from './dto/mini-register.dto';
 import { MiniPhoneDto } from './dto/mini-phone.dto';
 import { PasswordLoginDto } from './dto/password-login.dto';
 import { PreviewLoginDto } from './dto/preview-login.dto';
+import { SendSmsCodeDto, SmsLoginDto, SmsRegisterDto } from './dto/sms-code.dto';
 import { PreviewAuthEnabledGuard } from './preview-auth.guard';
 import { UsersService } from './users.service';
 
@@ -37,6 +38,30 @@ export class AuthController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   miniRegister(@Body() body: MiniRegisterDto) {
     return this.users.registerWithTicket(body.registerTicket, body.inviteCode);
+  }
+
+  /** H5 短信登录：发送验证码。通道未配置时返回 503，不影响其他登录方式。 */
+  @Post('sms/code')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  sendSmsCode(@Body() body: SendSmsCodeDto) {
+    return this.users.sendSmsCode(body.phone);
+  }
+
+  /** H5 短信登录（第一阶段）：已注册返回会话；未注册返回注册凭证，同页填邀请码。 */
+  @Post('sms/login')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  smsLogin(@Body() body: SmsLoginDto) {
+    return this.users.loginWithSmsCode(body.phone, body.code, body.nickname);
+  }
+
+  /** H5 短信注册（第二阶段）：注册凭证 + 邀请码，完成建号与邀请绑定。 */
+  @Post('sms/register')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  smsRegister(@Body() body: SmsRegisterDto) {
+    return this.users.registerWithSmsTicket(body.registerTicket, body.inviteCode);
   }
 
   @Post('preview/login')
