@@ -60,5 +60,16 @@ export function sanitizeRichText(value: string): string {
     nonTextTags: ['script', 'style', 'textarea', 'noscript', 'option', 'iframe', 'object', 'embed'],
     // 自闭合标签补全，防止半截 HTML 破坏页面结构。
     selfClosing: ['br', 'hr', 'img'],
+    // 小程序 rich-text 不认页面 CSS 的 img 选择器，插图按原始尺寸会撑破容器。
+    // 写入时统一注入内联 max-width，并去掉编辑器写入的固定像素宽高。
+    transformTags: {
+      img: (_tagName, attribs) => {
+        delete attribs.width;
+        delete attribs.height;
+        const fit = 'max-width:100%;height:auto;';
+        attribs.style = fit + (attribs.style ?? '');
+        return { tagName: 'img', attribs };
+      },
+    },
   });
 }

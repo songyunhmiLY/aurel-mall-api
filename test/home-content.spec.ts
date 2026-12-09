@@ -290,6 +290,7 @@ describe('homepage banners, tickers, and articles', () => {
       '<p style="text-align:center">图文正文</p>' +
       '<script>alert(1)</script>' +
       '<img src="https://img.example.com/a.png" alt="插图" onerror="alert(2)">' +
+      '<img src="https://img.example.com/b.png" width="900" height="600">' +
       '<a href="javascript:alert(3)" target="_blank">坏链接</a>' +
       '<a href="https://www.example.com">好链接</a>' +
       '<iframe src="https://evil.example.com"></iframe>';
@@ -306,6 +307,11 @@ describe('homepage banners, tickers, and articles', () => {
     expect(saved.body).toContain('<img src="https://img.example.com/a.png"');
     expect(saved.body).toContain('好链接');
     expect(saved.body).toContain('style="text-align:center"');
+
+    // 小程序富文本插图必须带内联自适应样式，编辑器写入的固定像素宽高要被移除。
+    expect(saved.body).toContain('max-width:100%;height:auto');
+    expect(saved.body).not.toContain('width="900"');
+    expect(saved.body).not.toContain('height="600"');
 
     // 更新同样净化，净化后为空会被拒绝。
     const edited = await cms.updateArticle(saved.id, {
