@@ -15,6 +15,7 @@ import {
   WELFARE_ENTRY_COPY_MAX,
   WELFARE_ENTRY_IMAGE_KEY,
   WELFARE_ENTRY_IMAGE_MAX,
+  WELFARE_PAGE_PUBLISHED_KEY,
   WELFARE_POOL_OVERRIDE_MAX_FEN,
 } from './red-packet.constants';
 import { RedPacketService, type WelfareQuote } from './red-packet.service';
@@ -22,6 +23,7 @@ import { RedPacketService, type WelfareQuote } from './red-packet.service';
 export interface WelfareEntryView {
   copy: string;
   imageUrl: string | null;
+  published: boolean;
 }
 
 export interface WelfarePoolOverrideView {
@@ -77,26 +79,39 @@ export class RedPacketAdminService {
   ) {}
 
   async getEntry(): Promise<WelfareEntryView> {
-    const [copyRow, imageRow] = await Promise.all([
+    const [copyRow, imageRow, publishedRow] = await Promise.all([
       this.prisma.adminSetting.findUnique({ where: { settingKey: WELFARE_ENTRY_COPY_KEY } }),
       this.prisma.adminSetting.findUnique({ where: { settingKey: WELFARE_ENTRY_IMAGE_KEY } }),
+      this.prisma.adminSetting.findUnique({ where: { settingKey: WELFARE_PAGE_PUBLISHED_KEY } }),
     ]);
     const image = imageRow?.settingValue ?? '';
     return {
       copy: copyRow?.settingValue ?? '',
       imageUrl: image.length > 0 ? image : null,
+      published: publishedRow?.settingValue !== 'false',
     };
   }
 
   async setEntry(
-    input: { copy: string; imageUrl?: string | null },
+    input: { copy: string; imageUrl?: string | null; published?: boolean },
     adminId: bigint,
   ): Promise<WelfareEntryView> {
     const copy = assertCopy(input.copy);
     const imageUrl = assertImage(input.imageUrl);
+    if (input.published !== undefined && typeof input.published !== 'boolean') {
+      throw new BadRequestException('页面发布状态不正确');
+    }
     const now = await this.clock.now();
     await this.writeSetting(WELFARE_ENTRY_COPY_KEY, copy, adminId, now);
     await this.writeSetting(WELFARE_ENTRY_IMAGE_KEY, imageUrl, adminId, now);
+    if (input.published !== undefined) {
+      await this.writeSetting(
+        WELFARE_PAGE_PUBLISHED_KEY,
+        input.published ? 'true' : 'false',
+        adminId,
+        now,
+      );
+    }
     return this.getEntry();
   }
 

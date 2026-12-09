@@ -663,20 +663,22 @@ describe('welfare red packet', () => {
   it('stores the home entry in admin settings and keeps K, C, and the rate out of that write', async () => {
     const stage = buildStage4(welfareLocked());
     await boot(stage);
-    expect(await stage.welfareAdmin.getEntry()).toEqual({ copy: '', imageUrl: null });
+    expect(await stage.welfareAdmin.getEntry()).toEqual({ copy: '', imageUrl: null, published: true });
     expect(
       await stage.welfareAdmin.setEntry(
         { copy: '  抢红包  ', imageUrl: ' https://cdn.example.com/welfare.png ' },
         1n,
       ),
-    ).toEqual({ copy: '抢红包', imageUrl: 'https://cdn.example.com/welfare.png' });
+    ).toEqual({ copy: '抢红包', imageUrl: 'https://cdn.example.com/welfare.png', published: true });
     expect(await stage.welfareAdmin.getEntry()).toEqual({
       copy: '抢红包',
       imageUrl: 'https://cdn.example.com/welfare.png',
+      published: true,
     });
     expect(await stage.welfareAdmin.setEntry({ copy: '抢红包', imageUrl: '   ' }, 1n)).toEqual({
       copy: '抢红包',
       imageUrl: null,
+      published: true,
     });
     // 入口文案按富文本处理：脚本剔除、插图保留。
     const rich = await stage.welfareAdmin.setEntry(
@@ -692,8 +694,20 @@ describe('welfare red packet', () => {
     expect(rich.copy).toContain('<img src="https://cdn.example.com/b.png" />');
     expect(rich.copy).not.toContain('<script');
     expect(rich.copy).not.toContain('onerror');
+    expect(
+      await stage.welfareAdmin.setEntry({ copy: rich.copy, imageUrl: '', published: false }, 1n),
+    ).toMatchObject({ published: false });
+    // 旧客户端不传 published 时保留当前草稿状态，不会被默认值覆盖。
+    expect(await stage.welfareAdmin.setEntry({ copy: rich.copy, imageUrl: '' }, 1n)).toMatchObject({
+      published: false,
+    });
+    expect(
+      await stage.welfareAdmin.setEntry({ copy: rich.copy, imageUrl: '', published: true }, 1n),
+    ).toMatchObject({ published: true });
     const keys = stage.db.adminSetting.rows.map((row) => row.settingKey);
-    expect(keys).toEqual(expect.arrayContaining(['welfare_entry_copy', 'welfare_entry_image_url']));
+    expect(keys).toEqual(
+      expect.arrayContaining(['welfare_entry_copy', 'welfare_entry_image_url', 'welfare_page_published']),
+    );
     expect(keys).not.toEqual(
       expect.arrayContaining([
         'RED_PACKET_DAILY_ACCRUAL_BPS',
@@ -714,6 +728,12 @@ describe('welfare red packet', () => {
           imageUrl: 'https://cdn.example.com/welfare.png',
           redPacketRoundPayThresholdFen: 1,
         },
+        { type: 'body', metatype: UpdateWelfareEntryDto, data: '' },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      pipe.transform(
+        { copy: '抢红包', imageUrl: '', published: 'false' },
         { type: 'body', metatype: UpdateWelfareEntryDto, data: '' },
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
