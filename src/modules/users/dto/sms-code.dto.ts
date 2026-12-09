@@ -42,4 +42,10 @@ export class SmsRegisterDto {
   @MaxLength(64)
   @Matches(/^\S{6,64}$/, { message: '密码需为 6–64 位且不含空格' })
   password!: string;
+
+  /** 确认密码：必须与 password 一致，服务端同样校验。 */
+  @IsString()
+  @MinLength(6)
+  @MaxLength(64)
+  passwordConfirm!: string;
 }

@@ -1,4 +1,4 @@
-import { BadGatewayException, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import type { AppEnv } from '../../config/app-env';
 import type { SmsSender, SmsVerificationInput } from './sms-sender';
 
@@ -17,9 +17,21 @@ export type SmsFetcher = (
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 interface WeiquSmsResponse {
-  data?: { status?: unknown; msg?: unknown };
+  data?: {
+    status?: unknown;
+    message?: unknown;
+    msg?: unknown;
+    taskID?: unknown;
+    successCounts?: unknown;
+  };
   status?: unknown;
+  message?: unknown;
   msg?: unknown;
+}
+
+/** 日志里只留号码前后各 3 位，避免把完整手机号写进服务器日志。 */
+function maskPhoneForLog(phone: string): string {
+  return /^1[3-9]\d{9}$/.test(phone) ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : 'invalid';
 }
 
 /** 短信正文，与历史实现保持一致；有效期由实际 TTL 推导，避免出现文案与逻辑不符。 */
@@ -30,6 +42,7 @@ export function buildWeiquContent(signName: string, code: string, ttlMinutes: nu
 export class WeiquSmsSender implements SmsSender {
   readonly provider = 'weiqu';
 
+  private readonly logger = new Logger(WeiquSmsSender.name);
   private readonly fetcher: SmsFetcher;
 
   constructor(
@@ -71,8 +84,20 @@ export class WeiquSmsSender implements SmsSender {
 
     const payload = (await response.json().catch(() => ({}))) as WeiquSmsResponse;
     const status = payload.data?.status ?? payload.status;
+    const detail = payload.data?.message ?? payload.data?.msg ?? payload.message ?? payload.msg;
+    const taskId = payload.data?.taskID;
+    const counts = payload.data?.successCounts;
+    const masked = maskPhoneForLog(input.phone);
     if (!response.ok || status !== 'Success') {
-      throw new BadGatewayException('短信发送失败，请稍后再试');
+      // 只记录号码打码后的结果与平台回执文案，不落凭据与验证码。
+      this.logger.warn(
+        `sms submit failed phone=${masked} http=${response.status} status=${String(status)} detail=${String(detail ?? '')}`,
+      );
+      const suffix = typeof detail === 'string' && detail ? `（${detail}）` : '';
+      throw new BadGatewayException(`短信发送失败${suffix}，请稍后再试`);
     }
+    this.logger.log(
+      `sms submitted phone=${masked} task=${String(taskId ?? '-')} successCounts=${String(counts ?? '-')}`,
+    );
   }
 }

@@ -51,11 +51,12 @@ interface MiniRegisterTicketPayload {
   exp: number;
 }
 
-/** H5 短信注册凭证：验证码已在阶段一验证过，昵称与密码在阶段二提交。 */
+/** H5 短信资料补全凭证：验证码已在阶段一验证过，昵称/邀请码/密码在阶段二提交。 */
 interface SmsRegisterTicketPayload {
   typ: typeof SMS_REGISTER_TICKET_TYPE;
   phone: string;
-  nickname: string;
+  /** true = 已注册但资料未补全；false = 全新用户。 */
+  existing: boolean;
   iat: number;
   exp: number;
 }
@@ -88,7 +89,7 @@ type RegisterTicketInput =
   | {
       typ: typeof SMS_REGISTER_TICKET_TYPE;
       phone: string;
-      nickname: string;
+      existing: boolean;
     };
 
 export interface UserSessionView {
@@ -128,14 +129,27 @@ export type MiniLoginWithPhoneResult =
       nickname: string | null;
     };
 
-/** H5 短信登录两阶段结果：ok 直接登录；need_register 在同一页面就地填邀请码完成注册。 */
+/**
+ * H5 短信登录两阶段结果：
+ *   - ok：已注册且昵称/邀请码/密码齐全，直接登录；
+ *   - need_profile：验证码已通过，但资料未齐；同一页面补全三项。
+ *     existing 区分全新用户与资料不全的老用户，后端回填已设置项。
+ */
 export type SmsLoginResult =
   | ({ status: 'ok' } & UserSessionResult)
   | {
-      status: 'need_register';
+      status: 'need_profile';
       registerTicket: string;
       /** 阶段一已验证的手机号，打码展示。 */
       phoneMasked: string;
+      /** true = 老用户补全资料；false = 全新用户注册。 */
+      existing: boolean;
+      /** 已设置的昵称；未设置为 null。 */
+      nickname: string | null;
+      /** 已绑定的邀请人邀请码；未绑定为 null。前端回填且锁定。 */
+      inviteCode: string | null;
+      /** 是否已设置登录密码。 */
+      passwordSet: boolean;
     };
 
 const PREVIEW_SUBJECT = /^[A-Za-z0-9._-]{1,64}$/;
@@ -612,13 +626,13 @@ export class UsersService implements OnModuleInit {
       };
     }
     if (payload.typ === SMS_REGISTER_TICKET_TYPE) {
-      if (typeof payload.nickname !== 'string' || payload.nickname.length > 32) {
+      if (typeof payload.existing !== 'boolean') {
         return invalid();
       }
       return {
         typ: SMS_REGISTER_TICKET_TYPE,
         phone: payload.phone,
-        nickname: payload.nickname,
+        existing: payload.existing,
         iat,
         exp: payload.exp,
       };
@@ -636,37 +650,71 @@ export class UsersService implements OnModuleInit {
   }
 
   /**
-   * H5 短信登录（第一阶段）：验证码校验通过后按手机号判断。
-   *   - 已注册 → 直接返回会话，并消费验证码；
-   *   - 未注册 → 不建号，返回短期注册凭证（need_register），
-   *     同一页面就地填邀请码完成注册。凭证承载「已验证」状态，验证码不用重新获取。
+   * H5 短信登录（第一阶段）：先按手机号判断新老用户与资料完整度，再校验验证码。
+   * 验证码只发送一次；验证通过后由短期凭证承载「已验证」状态，
+   * 未齐全时同一页面补全三项，不需要重新获取验证码。
    */
   async loginWithSmsCode(phone: string, code: string): Promise<SmsLoginResult> {
     const normalized = normalizePhone(phone);
-    const trimmedCode = code.trim();
-    await this.smsCodes.verifyCode(normalized, trimmedCode);
-    const existing = await this.findUserByPhone(normalized);
-    if (existing) {
-      const active = await this.requireActiveUser(existing.id);
+    const found = await this.findUserByPhone(normalized);
+    // 资料状态在读验证码之前算好：老用户缺任一项都不能直接登录。
+    const active = found ? await this.requireActiveUser(found.id) : null;
+    const profile = active ? await this.smsProfileStatus(active) : null;
+    await this.smsCodes.verifyCode(normalized, code.trim());
+    if (active && profile?.complete) {
       await this.smsCodes.consumeCode(normalized);
       return { status: 'ok', ...(await this.issue(active)) };
     }
     const registerTicket = await this.issueRegisterTicket({
       typ: SMS_REGISTER_TICKET_TYPE,
       phone: normalized,
-      nickname: '',
+      existing: Boolean(found),
     });
     return {
-      status: 'need_register',
+      status: 'need_profile',
       registerTicket,
       phoneMasked: maskPhone(normalized),
+      existing: Boolean(found),
+      nickname: profile?.nickname ?? null,
+      inviteCode: profile?.inviteCode ?? null,
+      passwordSet: profile?.passwordSet ?? false,
     };
   }
 
   /**
-   * H5 短信注册（第二阶段）：凭证 + 邀请码完成建号。
-   * 凭证在阶段一验证码通过后签发，15 分钟有效；建号与邀请绑定在同一事务内，
-   * 失败整体回滚。成功后消费验证码，防止同一码被重复使用。
+   * H5 短信用户的资料完整度：昵称非空、已绑定邀请人、已设置登录密码。
+   * 老用户缺任一项都要回到登录页补全，三项齐全才能直接登录。
+   */
+  private async smsProfileStatus(user: User): Promise<{
+    nickname: string | null;
+    inviteCode: string | null;
+    passwordSet: boolean;
+    complete: boolean;
+  }> {
+    const [node, credential] = await Promise.all([
+      this.prisma.inviteTreeNode.findUnique({ where: { userId: user.id } }),
+      this.prisma.userPasswordCredential.findUnique({ where: { userId: user.id } }),
+    ]);
+    let inviteCode: string | null = null;
+    if (node?.parentUserId != null) {
+      const inviter = await this.prisma.user.findUnique({ where: { id: node.parentUserId } });
+      inviteCode = inviter?.inviteCode ?? null;
+    }
+    const nickname = user.nickname.trim() ? user.nickname : null;
+    const passwordSet = Boolean(credential);
+    return {
+      nickname,
+      inviteCode,
+      passwordSet,
+      complete: Boolean(nickname && inviteCode && passwordSet),
+    };
+  }
+
+  /**
+   * H5 短信登录第二阶段：凭证 + 昵称 + 邀请码 + 两次密码。
+   * 凭证在阶段一验证码通过后签发，15 分钟有效；验证码只发一次、此处不重复校验。
+   * 全新用户建号，老用户只补全缺失项（已绑定的邀请码不可更改）；都要求三项齐全。
+   * 建号/补全与邀请绑定在同一事务内，失败整体回滚，成功后消费验证码。
    * 手机号就是登录键，不额外创建 user_identities 行。
    */
   async registerWithSmsTicket(
@@ -674,6 +722,7 @@ export class UsersService implements OnModuleInit {
     inviteCode: string,
     nickname: string,
     password: string,
+    passwordConfirm: string,
   ): Promise<UserSessionResult> {
     const trimmedTicket = ticket.trim();
     if (trimmedTicket.length < 16 || trimmedTicket.length > 4096) {
@@ -685,20 +734,61 @@ export class UsersService implements OnModuleInit {
     }
     const invite = inviteCode.trim();
     if (!/^\d{6}$/.test(invite)) {
-      throw new BadRequestException('请填写 6 位数字邀请码完成注册');
+      throw new BadRequestException('请填写 6 位数字邀请码');
     }
     const name = nickname.trim();
     if (!/^\S{1,32}$/s.test(name)) {
       throw new BadRequestException('昵称长度需在 1~32 个字符之间');
     }
     const plainPassword = assertLoginPassword(password);
+    if (plainPassword !== passwordConfirm.trim()) {
+      throw new BadRequestException('两次输入的密码不一致');
+    }
     const passwordHash = await hashPassword(plainPassword);
-    // 凭证重放或并发注册：号码已有账号时直接当作登录，不再建号。
+    // 凭证重放或并发注册：号码已有账号时走补全/登录，不重复建号。
     const existing = await this.findUserByPhone(payload.phone);
+    let user: User;
     if (existing) {
       const active = await this.requireActiveUser(existing.id);
+      const profile = await this.smsProfileStatus(active);
+      if (profile.complete) {
+        await this.smsCodes.consumeCode(payload.phone);
+        return this.issue(active);
+      }
+      if (profile.inviteCode && profile.inviteCode !== invite) {
+        throw new BadRequestException('邀请码已设置，不能更改');
+      }
+      const now = await this.clock.now();
+      user = await this.prisma.$transaction(async (tx) => {
+        if (!profile.nickname) {
+          await tx.user.update({
+            where: { id: active.id },
+            data: { nickname: name, updatedAt: now },
+          });
+        }
+        if (!profile.inviteCode) {
+          await this.bindInviterInTx(tx, active.id, invite, now);
+        }
+        if (profile.passwordSet) {
+          await tx.userPasswordCredential.update({
+            where: { userId: active.id },
+            data: { account: payload.phone, passwordHash, updatedAt: now },
+          });
+        } else {
+          await tx.userPasswordCredential.create({
+            data: {
+              userId: active.id,
+              account: payload.phone,
+              passwordHash,
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+        }
+        return profile.nickname ? active : { ...active, nickname: name };
+      });
       await this.smsCodes.consumeCode(payload.phone);
-      return this.issue(active);
+      return this.issue(user);
     }
     const takenAccount = await this.prisma.userPasswordCredential.findUnique({
       where: { account: payload.phone },
@@ -707,7 +797,6 @@ export class UsersService implements OnModuleInit {
       throw new BadRequestException('登录账号已被占用，请换一个手机号');
     }
     const now = await this.clock.now();
-    let user: User;
     try {
       user = await this.prisma.$transaction(async (tx) => {
         const created = await tx.user.create({

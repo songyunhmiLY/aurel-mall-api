@@ -63,7 +63,7 @@ export class AuthController {
     return this.users.loginWithSmsCode(body.phone, body.code);
   }
 
-  /** H5 短信注册（第二阶段）：注册凭证 + 邀请码，完成建号与邀请绑定。 */
+  /** H5 短信登录第二阶段：注册凭证 + 昵称 + 邀请码 + 两次密码，建号或补全资料。 */
   @Post('sms/register')
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
@@ -73,6 +73,7 @@ export class AuthController {
       body.inviteCode,
       body.nickname,
       body.password,
+      body.passwordConfirm,
     );
   }
 

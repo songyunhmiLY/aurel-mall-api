@@ -15,24 +15,41 @@ async function stage() {
   return built;
 }
 
+type Users = Awaited<ReturnType<typeof buildStage1>>['users'];
+
+function completeProfile(
+  users: Users,
+  ticket: string,
+  invite: string,
+  nickname: string,
+  password: string,
+  confirm: string = password,
+) {
+  return users.registerWithSmsTicket(ticket, invite, nickname, password, confirm);
+}
+
 /** 从未注册的号码拿到短信注册凭证。 */
 async function newPhoneTicket(
   users: Awaited<ReturnType<typeof buildStage1>>['users'],
   phone: string,
 ): Promise<string> {
   const outcome = await users.loginWithSmsCode(phone, CODE);
-  if (outcome.status !== 'need_register') {
-    throw new Error('expected need_register for a phone that is not registered');
+  if (outcome.status !== 'need_profile') {
+    throw new Error('expected need_profile for a phone that is not registered');
   }
   return outcome.registerTicket;
 }
 
 describe('H5 sms login and register', () => {
-  it('returns need_register for an unknown phone without creating a user', async () => {
+  it('returns need_profile for an unknown phone without creating a user', async () => {
     const { db, users, smsCodes } = await stage();
     const outcome = await users.loginWithSmsCode(PHONE_A, CODE);
-    expect(outcome.status).toBe('need_register');
-    if (outcome.status !== 'need_register') return;
+    expect(outcome.status).toBe('need_profile');
+    if (outcome.status !== 'need_profile') return;
+    expect(outcome.existing).toBe(false);
+    expect(outcome.nickname).toBeNull();
+    expect(outcome.inviteCode).toBeNull();
+    expect(outcome.passwordSet).toBe(false);
     expect(outcome.phoneMasked).toBe('138****8000');
     expect(db.user.count()).toBe(1); // 只有系统根账户
     expect(smsCodes.consumed).toEqual([]); // 注册还没完成，验证码留着给同页注册用
@@ -41,7 +58,7 @@ describe('H5 sms login and register', () => {
   it('completes registration with nickname and password in the same page', async () => {
     const { db, users, smsCodes } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
-    const session = await users.registerWithSmsTicket(
+    const session = await completeProfile(users,
       ticket,
       ROOT_INVITE_CODE,
       NICKNAME,
@@ -71,13 +88,13 @@ describe('H5 sms login and register', () => {
     const { db, users } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
     await expect(
-      users.registerWithSmsTicket(ticket, ROOT_INVITE_CODE, '   ', PASSWORD),
+      completeProfile(users,ticket, ROOT_INVITE_CODE, '   ', PASSWORD),
     ).rejects.toThrow('昵称长度需在 1~32 个字符之间');
     await expect(
-      users.registerWithSmsTicket(ticket, ROOT_INVITE_CODE, NICKNAME, '12345'),
+      completeProfile(users,ticket, ROOT_INVITE_CODE, NICKNAME, '12345'),
     ).rejects.toThrow('密码需为 6–64 位且不含空格');
     await expect(
-      users.registerWithSmsTicket(ticket, ROOT_INVITE_CODE, NICKNAME, 'abc defg'),
+      completeProfile(users,ticket, ROOT_INVITE_CODE, NICKNAME, 'abc defg'),
     ).rejects.toThrow('密码需为 6–64 位且不含空格');
     expect(db.user.count()).toBe(1);
     expect(db.userPasswordCredential.count()).toBe(0);
@@ -86,7 +103,7 @@ describe('H5 sms login and register', () => {
   it('logs an already registered phone in directly without asking for a nickname', async () => {
     const { users, smsCodes } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
-    const created = await users.registerWithSmsTicket(
+    const created = await completeProfile(users,
       ticket,
       ROOT_INVITE_CODE,
       NICKNAME,
@@ -113,7 +130,7 @@ describe('H5 sms login and register', () => {
     const { db, users } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
     await expect(
-      users.registerWithSmsTicket(ticket, '999999', NICKNAME, PASSWORD),
+      completeProfile(users,ticket, '999999', NICKNAME, PASSWORD),
     ).rejects.toThrow('邀请码不正确');
     expect(db.user.count()).toBe(1);
     expect(db.inviteTreeNode.count()).toBe(1); // 只有根账户节点
@@ -124,10 +141,10 @@ describe('H5 sms login and register', () => {
     const { users } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
     await expect(
-      users.registerWithSmsTicket('short', ROOT_INVITE_CODE, NICKNAME, PASSWORD),
+      completeProfile(users,'short', ROOT_INVITE_CODE, NICKNAME, PASSWORD),
     ).rejects.toThrow('注册凭证无效');
     await expect(
-      users.registerWithSmsTicket(`${ticket}tampered`, ROOT_INVITE_CODE, NICKNAME, PASSWORD),
+      completeProfile(users,`${ticket}tampered`, ROOT_INVITE_CODE, NICKNAME, PASSWORD),
     ).rejects.toThrow('注册凭证无效');
   });
 
@@ -138,7 +155,7 @@ describe('H5 sms login and register', () => {
     const mini = await users.loginOrRegisterWithPhone('code-m', 'phone-m');
     if (mini.status !== 'need_register') throw new Error('expected mini need_register');
     await expect(
-      users.registerWithSmsTicket(mini.registerTicket, ROOT_INVITE_CODE, NICKNAME, PASSWORD),
+      completeProfile(users,mini.registerTicket, ROOT_INVITE_CODE, NICKNAME, PASSWORD),
     ).rejects.toThrow('注册凭证无效');
 
     const smsTicket = await newPhoneTicket(users, PHONE_C);
@@ -154,13 +171,13 @@ describe('H5 sms login and register', () => {
   it('treats a replayed or concurrent registration as a login', async () => {
     const { db, users } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
-    const first = await users.registerWithSmsTicket(
+    const first = await completeProfile(users,
       ticket,
       ROOT_INVITE_CODE,
       NICKNAME,
       PASSWORD,
     );
-    const replay = await users.registerWithSmsTicket(
+    const replay = await completeProfile(users,
       ticket,
       ROOT_INVITE_CODE,
       NICKNAME,
@@ -173,7 +190,7 @@ describe('H5 sms login and register', () => {
   it('refuses a mini registration whose phone is already the H5 login key', async () => {
     const { users, wechat } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
-    await users.registerWithSmsTicket(ticket, ROOT_INVITE_CODE, NICKNAME, PASSWORD);
+    await completeProfile(users,ticket, ROOT_INVITE_CODE, NICKNAME, PASSWORD);
 
     wechat.logins.set('code-x', { openid: 'openid-x', unionid: null });
     wechat.phones.set('phone-x', PHONE_A);
@@ -210,7 +227,7 @@ describe('H5 sms login and register', () => {
   it('rejects binding a phone that belongs to another account', async () => {
     const { users, wechat } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
-    const smsUser = await users.registerWithSmsTicket(
+    const smsUser = await completeProfile(users,
       ticket,
       ROOT_INVITE_CODE,
       NICKNAME,
@@ -260,7 +277,7 @@ describe('H5 login password setup and reset', () => {
   it('resets an existing password and invalidates the old one', async () => {
     const { users } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
-    const session = await users.registerWithSmsTicket(
+    const session = await completeProfile(users,
       ticket,
       ROOT_INVITE_CODE,
       NICKNAME,
@@ -276,7 +293,7 @@ describe('H5 login password setup and reset', () => {
   it('rejects a wrong code and a weak password without changing the credential', async () => {
     const { users } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
-    const session = await users.registerWithSmsTicket(
+    const session = await completeProfile(users,
       ticket,
       ROOT_INVITE_CODE,
       NICKNAME,
@@ -290,5 +307,117 @@ describe('H5 login password setup and reset', () => {
       '密码需为 6–64 位且不含空格',
     );
     expect((await users.loginWithPassword(PHONE_A, PASSWORD)).user.id).toBe(session.user.id);
+  });
+});
+
+describe('H5 sms profile completion for already registered users', () => {
+  /** 小程序注册出的老用户：有昵称、有邀请关系，但没有登录密码。 */
+  async function legacyUser(users: Users, wechat: ReturnType<typeof buildStage1>['wechat']) {
+    wechat.logins.set('code-legacy', { openid: 'openid-legacy', unionid: null });
+    wechat.phones.set('phone-legacy', PHONE_B);
+    const mini = await users.loginOrRegisterWithPhone('code-legacy', 'phone-legacy');
+    if (mini.status !== 'need_register') throw new Error('expected mini need_register');
+    return users.registerWithTicket(mini.registerTicket, ROOT_INVITE_CODE);
+  }
+
+  it('keeps a complete old user on the direct-login path without asking for a nickname', async () => {
+    const { users, smsCodes } = await stage();
+    const ticket = await newPhoneTicket(users, PHONE_A);
+    const created = await completeProfile(users, ticket, ROOT_INVITE_CODE, NICKNAME, PASSWORD);
+    smsCodes.consumed.length = 0;
+
+    const outcome = await users.loginWithSmsCode(PHONE_A, CODE);
+    expect(outcome.status).toBe('ok');
+    if (outcome.status !== 'ok') return;
+    expect(outcome.user.id).toBe(created.user.id);
+    expect(outcome.user.nickname).toBe(NICKNAME);
+    expect(smsCodes.consumed).toEqual([PHONE_A]);
+  });
+
+  it('asks a password-less old user to complete three fields with saved values prefilled', async () => {
+    const { users, wechat, smsCodes, db } = await stage();
+    const legacy = await legacyUser(users, wechat);
+    smsCodes.consumed.length = 0;
+
+    const outcome = await users.loginWithSmsCode(PHONE_B, CODE);
+    expect(outcome.status).toBe('need_profile');
+    if (outcome.status !== 'need_profile') return;
+    expect(outcome.existing).toBe(true);
+    expect(outcome.nickname).toBe(legacy.user.nickname);
+    expect(outcome.inviteCode).toBe(ROOT_INVITE_CODE);
+    expect(outcome.passwordSet).toBe(false);
+    expect(smsCodes.consumed).toEqual([]); // 补全前不消费验证码
+
+    const session = await completeProfile(
+      users,
+      outcome.registerTicket,
+      ROOT_INVITE_CODE,
+      legacy.user.nickname,
+      PASSWORD,
+    );
+    expect(session.user.id).toBe(legacy.user.id);
+    expect(session.passwordSet).toBe(true);
+    expect(db.user.count()).toBe(2); // 不重复建号
+    expect(db.inviteTreeNode.count()).toBe(2); // 不重复绑定邀请
+    expect((await users.loginWithPassword(PHONE_B, PASSWORD)).user.id).toBe(legacy.user.id);
+    expect(smsCodes.consumed).toEqual([PHONE_B]);
+  });
+
+  it('shows all three fields when only the nickname is missing and keeps password/invite', async () => {
+    const { users, wechat, db } = await stage();
+    const legacy = await legacyUser(users, wechat);
+    await users.setLoginPassword(legacy.user.id, CODE, PASSWORD);
+    db.user.update({ where: { id: legacy.user.id }, data: { nickname: '' } });
+
+    const outcome = await users.loginWithSmsCode(PHONE_B, CODE);
+    expect(outcome.status).toBe('need_profile');
+    if (outcome.status !== 'need_profile') return;
+    expect(outcome.nickname).toBeNull();
+    expect(outcome.inviteCode).toBe(ROOT_INVITE_CODE);
+    expect(outcome.passwordSet).toBe(true);
+
+    const session = await completeProfile(
+      users,
+      outcome.registerTicket,
+      ROOT_INVITE_CODE,
+      NICKNAME,
+      PASSWORD,
+    );
+    expect(session.user.nickname).toBe(NICKNAME);
+    expect((await users.loginWithPassword(PHONE_B, PASSWORD)).user.id).toBe(legacy.user.id);
+  });
+
+  it('refuses to change an already bound invite code and a mismatched password confirmation', async () => {
+    const { users, wechat } = await stage();
+    const legacy = await legacyUser(users, wechat);
+    const outcome = await users.loginWithSmsCode(PHONE_B, CODE);
+    if (outcome.status !== 'need_profile') throw new Error('expected need_profile');
+
+    await expect(
+      completeProfile(
+        users,
+        outcome.registerTicket,
+        '888888',
+        legacy.user.nickname,
+        PASSWORD,
+      ),
+    ).rejects.toThrow('邀请码已设置，不能更改');
+    await expect(
+      completeProfile(
+        users,
+        outcome.registerTicket,
+        ROOT_INVITE_CODE,
+        legacy.user.nickname,
+        PASSWORD,
+        'Different123',
+      ),
+    ).rejects.toThrow('两次输入的密码不一致');
+    expect(await users.hasLoginPassword(legacy.user.id)).toBe(false);
+  });
+
+  it('still rejects a wrong code for an incomplete old user before issuing a ticket', async () => {
+    const { users, wechat } = await stage();
+    await legacyUser(users, wechat);
+    await expect(users.loginWithSmsCode(PHONE_B, '000000')).rejects.toThrow('验证码不正确');
   });
 });
