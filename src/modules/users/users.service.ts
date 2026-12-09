@@ -39,10 +39,22 @@ const DEFAULT_MINI_NICKNAME = '微信用户';
 /** 注册凭证类型标记与有效期。凭证只在阶段一刚验证完时签发，短时效即可。 */
 const REGISTER_TICKET_TYPE = 'mini-reg';
 const SMS_REGISTER_TICKET_TYPE = 'sms-reg';
+/** 认领凭证：新微信 + 已注册手机号，凭短信验证码把 openid 认领到既有账号。 */
+const MINI_CLAIM_TICKET_TYPE = 'mini-claim';
 const REGISTER_TICKET_TTL_SECONDS = 15 * 60;
 
 interface MiniRegisterTicketPayload {
   typ: typeof REGISTER_TICKET_TYPE;
+  openid: string;
+  unionId: string | null;
+  phone: string;
+  nickname: string | null;
+  iat: number;
+  exp: number;
+}
+
+interface MiniClaimTicketPayload {
+  typ: typeof MINI_CLAIM_TICKET_TYPE;
   openid: string;
   unionId: string | null;
   phone: string;
@@ -72,7 +84,10 @@ function assertLoginPassword(password: string): string {
   return value;
 }
 
-type RegisterTicketPayload = MiniRegisterTicketPayload | SmsRegisterTicketPayload;
+type RegisterTicketPayload =
+  | MiniRegisterTicketPayload
+  | SmsRegisterTicketPayload
+  | MiniClaimTicketPayload;
 
 /** 凭证里的手机号必须是规范化后的 11 位号码，防止伪造载荷写入异常号码。 */
 const TICKET_PHONE_PATTERN = /^1[3-9]\d{9}$/;
@@ -90,6 +105,13 @@ type RegisterTicketInput =
       typ: typeof SMS_REGISTER_TICKET_TYPE;
       phone: string;
       existing: boolean;
+    }
+  | {
+      typ: typeof MINI_CLAIM_TICKET_TYPE;
+      openid: string;
+      unionId: string | null;
+      phone: string;
+      nickname: string | null;
     };
 
 export interface UserSessionView {
@@ -126,6 +148,13 @@ export type MiniLoginWithPhoneResult =
       /** 阶段一已授权的手机号，打码展示。 */
       phoneMasked: string;
       /** 阶段一快速填入的昵称，注册时随凭证写入用户。 */
+      nickname: string | null;
+    }
+  | {
+      status: 'need_verify';
+      /** 认领凭证：含 openid 与已注册手机号，凭短信验证码认领。 */
+      claimTicket: string;
+      phoneMasked: string;
       nickname: string | null;
     };
 
@@ -418,7 +447,26 @@ export class UsersService implements OnModuleInit {
       const issued = await this.loginExistingIdentity(identity, session.unionid, phone, nicknameDraft);
       return { status: 'ok', ...issued };
     }
-    // 全新用户：不建号。注册凭证只在这台服务器能验，15 分钟内有效。
+    // 新微信：手机号已属于某个账号时，不能直接建号，也不能凭号码放行。
+    // 发认领凭证让用户在登录页用短信验证码证明自己是该号码的主人，
+    // 验证通过后才把这个 openid 绑到既有账号（见 claimMiniAccount）。
+    const phoneOwner = await this.findUserByPhone(phone);
+    if (phoneOwner) {
+      const claimTicket = await this.issueRegisterTicket({
+        typ: MINI_CLAIM_TICKET_TYPE,
+        openid: session.openid,
+        unionId: session.unionid ?? null,
+        phone,
+        nickname: nicknameDraft,
+      });
+      return {
+        status: 'need_verify',
+        claimTicket,
+        phoneMasked: maskPhone(phone),
+        nickname: nicknameDraft,
+      };
+    }
+    // 全新手机号：不建号。注册凭证只在这台服务器能验，15 分钟内有效。
     const registerTicket = await this.issueRegisterTicket({
       typ: REGISTER_TICKET_TYPE,
       openid: session.openid,
@@ -497,6 +545,84 @@ export class UsersService implements OnModuleInit {
         const raced = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, payload.openid);
         if (raced) {
           const user = await this.requireActiveUser(raced.userId);
+          return this.issue(user);
+        }
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * 认领场景发送短信验证码：号码取自认领凭证，前端无需知道完整手机号。
+   * 凭证必须是有效的 mini-claim 且号码仍属于某个账号，避免给任意号码发码。
+   */
+  async sendMiniClaimCode(ticket: string): Promise<SendSmsCodeResult> {
+    const trimmedTicket = ticket.trim();
+    if (trimmedTicket.length < 16 || trimmedTicket.length > 4096) {
+      throw new BadRequestException('认领凭证无效，请重新登录');
+    }
+    const payload = await this.verifyRegisterTicket(trimmedTicket);
+    if (payload.typ !== MINI_CLAIM_TICKET_TYPE) {
+      throw new BadRequestException('认领凭证无效，请重新登录');
+    }
+    const phoneOwner = await this.findUserByPhone(payload.phone);
+    if (!phoneOwner) {
+      throw new BadRequestException('该手机号尚未注册，请重新登录');
+    }
+    return this.smsCodes.sendCode(payload.phone);
+  }
+
+  /**
+   * 新微信 + 已注册手机号的认领：短信验证码证明本人后，把 openid 绑到既有账号并登录。
+   * 验证码通过是唯一放行条件——光靠授权到的号码不能证明是当前用户本人的。
+   * 账号已存在（H5 老用户换微信、或并发重放）时不新建，直接完成认领/登录。
+   * 认领后昵称不覆盖既有值；手机号本就是该账号的，不动。
+   */
+  async claimMiniAccount(ticket: string, code: string): Promise<UserSessionResult> {
+    const trimmedTicket = ticket.trim();
+    if (trimmedTicket.length < 16 || trimmedTicket.length > 4096) {
+      throw new BadRequestException('认领凭证无效，请重新登录');
+    }
+    const payload = await this.verifyRegisterTicket(trimmedTicket);
+    if (payload.typ !== MINI_CLAIM_TICKET_TYPE) {
+      throw new BadRequestException('认领凭证无效，请重新登录');
+    }
+    // 先校验短信验证码；错误码不会消费，用户可重试（SmsCodeService 自带错误次数上限）。
+    await this.smsCodes.verifyCode(payload.phone, code.trim());
+
+    const existingIdentity = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, payload.openid);
+    if (existingIdentity) {
+      const user = await this.requireActiveUser(existingIdentity.userId);
+      await this.smsCodes.consumeCode(payload.phone);
+      return this.issue(user);
+    }
+    const phoneOwner = await this.findUserByPhone(payload.phone);
+    if (!phoneOwner) {
+      throw new BadRequestException('该手机号尚未注册，请重新登录');
+    }
+    const active = await this.requireActiveUser(phoneOwner.id);
+    const now = await this.clock.now();
+    try {
+      const user = await this.prisma.$transaction(async (tx) => {
+        await tx.userIdentity.create({
+          data: {
+            userId: active.id,
+            provider: IDENTITY_PROVIDERS.wechatMini,
+            identifier: payload.openid,
+            unionId: payload.unionId,
+            createdAt: now,
+          },
+        });
+        return active;
+      });
+      await this.smsCodes.consumeCode(payload.phone);
+      return this.issue(user);
+    } catch (error) {
+      if (isUniqueConflict(error)) {
+        const raced = await this.findIdentity(IDENTITY_PROVIDERS.wechatMini, payload.openid);
+        if (raced) {
+          const user = await this.requireActiveUser(raced.userId);
+          await this.smsCodes.consumeCode(payload.phone);
           return this.issue(user);
         }
       }
@@ -599,7 +725,7 @@ export class UsersService implements OnModuleInit {
       throw new BadRequestException('注册凭证已过期，请重新登录');
     }
     const iat = typeof payload.iat === 'number' ? payload.iat : 0;
-    if (payload.typ === REGISTER_TICKET_TYPE) {
+    if (payload.typ === REGISTER_TICKET_TYPE || payload.typ === MINI_CLAIM_TICKET_TYPE) {
       if (
         typeof payload.openid !== 'string' ||
         payload.openid.length < 1 ||
@@ -610,7 +736,7 @@ export class UsersService implements OnModuleInit {
         return invalid();
       }
       return {
-        typ: REGISTER_TICKET_TYPE,
+        typ: payload.typ,
         openid: payload.openid,
         unionId:
           typeof payload.unionId === 'string' && payload.unionId.length > 0

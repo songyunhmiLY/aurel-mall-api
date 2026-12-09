@@ -3,6 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { MiniProgramTokenGuard } from '../../common/auth/mini-program-token.guard';
 import type { UserPrincipal } from '../../common/auth/user-principal';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
+import { MiniClaimCodeDto, MiniClaimDto } from './dto/mini-claim.dto';
 import { MiniLoginDto } from './dto/mini-login.dto';
 import { MiniLoginPhoneDto } from './dto/mini-login-phone.dto';
 import { MiniRegisterDto } from './dto/mini-register.dto';
@@ -45,6 +46,22 @@ export class AuthController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   miniRegister(@Body() body: MiniRegisterDto) {
     return this.users.registerWithTicket(body.registerTicket, body.inviteCode);
+  }
+
+  /** 认领（第一阶段）：新微信 + 已注册手机号，按认领凭证向该号码发短信验证码。 */
+  @Post('mini/claim-code')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  miniClaimCode(@Body() body: MiniClaimCodeDto) {
+    return this.users.sendMiniClaimCode(body.claimTicket);
+  }
+
+  /** 认领（第二阶段）：认领凭证 + 短信验证码，验证本人后绑定 openid 到既有账号并登录。 */
+  @Post('mini/claim')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  miniClaim(@Body() body: MiniClaimDto) {
+    return this.users.claimMiniAccount(body.claimTicket, body.code);
   }
 
   /** H5 短信登录：发送验证码。通道未配置时返回 503，不影响其他登录方式。 */

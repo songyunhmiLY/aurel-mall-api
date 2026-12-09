@@ -1,9 +1,10 @@
 import { IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 /**
- * 小程序一键登录（两阶段的第一阶段）：wx.login 的 code + 手机号快速验证的 code + 可选昵称。
- * 微信登录与手机号绑定在同一个用户点按中完成（open-type=getPhoneNumber）。
- * 邀请码不在这里提交：新用户返回注册凭证，到注册页填写邀请码完成注册。
+ * 小程序一键登录（第一阶段）：wx.login 的 code + 手机号验证的 code + 可选昵称。
+ * 微信登录与手机号绑定在同一个用户点按中完成（open-type=getRealtimePhoneNumber）。
+ * 邀请码不在这里提交：全新用户返回注册凭证填邀请码完成注册；
+ * 已注册手机号返回认领凭证，凭短信验证码证明本人后登录既有账号。
  */
 export class MiniLoginPhoneDto {
   @IsString()
