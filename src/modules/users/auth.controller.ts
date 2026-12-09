@@ -60,7 +60,7 @@ export class AuthController {
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   smsLogin(@Body() body: SmsLoginDto) {
-    return this.users.loginWithSmsCode(body.phone, body.code, body.nickname);
+    return this.users.loginWithSmsCode(body.phone, body.code);
   }
 
   /** H5 短信注册（第二阶段）：注册凭证 + 邀请码，完成建号与邀请绑定。 */
@@ -68,7 +68,12 @@ export class AuthController {
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   smsRegister(@Body() body: SmsRegisterDto) {
-    return this.users.registerWithSmsTicket(body.registerTicket, body.inviteCode);
+    return this.users.registerWithSmsTicket(
+      body.registerTicket,
+      body.inviteCode,
+      body.nickname,
+      body.password,
+    );
   }
 
   @Post('preview/login')

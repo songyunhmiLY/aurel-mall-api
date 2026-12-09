@@ -17,13 +17,6 @@ export class SmsLoginDto {
   @IsString()
   @Matches(/^\d{6}$/, { message: '验证码是 6 位数字' })
   code!: string;
-
-  /** H5 没有微信昵称快速填入，昵称由用户手填且必填。 */
-  @IsString()
-  @MinLength(1)
-  @MaxLength(32)
-  @Matches(/^\S{1,32}$/s, { message: '昵称格式不正确' })
-  nickname!: string;
 }
 
 export class SmsRegisterDto {
@@ -35,4 +28,18 @@ export class SmsRegisterDto {
   @IsString()
   @Matches(/^\d{6}$/, { message: '请填写 6 位数字邀请码完成注册' })
   inviteCode!: string;
+
+  /** 昵称只在未注册时提交，1–32 位且不含空白字符。 */
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  @Matches(/^\S{1,32}$/s, { message: '昵称格式不正确' })
+  nickname!: string;
+
+  /** 登录密码：6–64 位且不含空白字符。 */
+  @IsString()
+  @MinLength(6)
+  @MaxLength(64)
+  @Matches(/^\S{6,64}$/, { message: '密码需为 6–64 位且不含空格' })
+  password!: string;
 }

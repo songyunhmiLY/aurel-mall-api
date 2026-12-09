@@ -51,13 +51,24 @@ interface MiniRegisterTicketPayload {
   exp: number;
 }
 
-/** H5 短信注册凭证：验证码已在阶段一验证过，凭证里只带号码与昵称。 */
+/** H5 短信注册凭证：验证码已在阶段一验证过，昵称与密码在阶段二提交。 */
 interface SmsRegisterTicketPayload {
   typ: typeof SMS_REGISTER_TICKET_TYPE;
   phone: string;
   nickname: string;
   iat: number;
   exp: number;
+}
+
+/** H5 登录密码：6–64 位，不含空白字符。 */
+const LOGIN_PASSWORD_PATTERN = /^\S{6,64}$/;
+
+function assertLoginPassword(password: string): string {
+  const value = password.trim();
+  if (!LOGIN_PASSWORD_PATTERN.test(value)) {
+    throw new BadRequestException('密码需为 6–64 位且不含空格');
+  }
+  return value;
 }
 
 type RegisterTicketPayload = MiniRegisterTicketPayload | SmsRegisterTicketPayload;
@@ -97,6 +108,8 @@ export interface UserSessionResult {
   user: UserSessionView;
   /** 商城开放开关：true 时普通会员也能购买会员商城产品。 */
   mallOpenToNonMembers: boolean;
+  /** H5 是否已设置登录密码；false 时登录后必须强制设置。 */
+  passwordSet: boolean;
 }
 
 /**
@@ -599,11 +612,7 @@ export class UsersService implements OnModuleInit {
       };
     }
     if (payload.typ === SMS_REGISTER_TICKET_TYPE) {
-      if (
-        typeof payload.nickname !== 'string' ||
-        payload.nickname.length < 1 ||
-        payload.nickname.length > 32
-      ) {
+      if (typeof payload.nickname !== 'string' || payload.nickname.length > 32) {
         return invalid();
       }
       return {
@@ -632,17 +641,9 @@ export class UsersService implements OnModuleInit {
    *   - 未注册 → 不建号，返回短期注册凭证（need_register），
    *     同一页面就地填邀请码完成注册。凭证承载「已验证」状态，验证码不用重新获取。
    */
-  async loginWithSmsCode(
-    phone: string,
-    code: string,
-    nickname: string,
-  ): Promise<SmsLoginResult> {
+  async loginWithSmsCode(phone: string, code: string): Promise<SmsLoginResult> {
     const normalized = normalizePhone(phone);
     const trimmedCode = code.trim();
-    const trimmedNickname = nickname.trim();
-    if (trimmedNickname.length < 1 || trimmedNickname.length > 32) {
-      throw new BadRequestException('昵称长度需在 1~32 个字符之间');
-    }
     await this.smsCodes.verifyCode(normalized, trimmedCode);
     const existing = await this.findUserByPhone(normalized);
     if (existing) {
@@ -653,7 +654,7 @@ export class UsersService implements OnModuleInit {
     const registerTicket = await this.issueRegisterTicket({
       typ: SMS_REGISTER_TICKET_TYPE,
       phone: normalized,
-      nickname: trimmedNickname,
+      nickname: '',
     });
     return {
       status: 'need_register',
@@ -668,7 +669,12 @@ export class UsersService implements OnModuleInit {
    * 失败整体回滚。成功后消费验证码，防止同一码被重复使用。
    * 手机号就是登录键，不额外创建 user_identities 行。
    */
-  async registerWithSmsTicket(ticket: string, inviteCode: string): Promise<UserSessionResult> {
+  async registerWithSmsTicket(
+    ticket: string,
+    inviteCode: string,
+    nickname: string,
+    password: string,
+  ): Promise<UserSessionResult> {
     const trimmedTicket = ticket.trim();
     if (trimmedTicket.length < 16 || trimmedTicket.length > 4096) {
       throw new BadRequestException('注册凭证无效，请重新登录');
@@ -681,12 +687,24 @@ export class UsersService implements OnModuleInit {
     if (!/^\d{6}$/.test(invite)) {
       throw new BadRequestException('请填写 6 位数字邀请码完成注册');
     }
+    const name = nickname.trim();
+    if (!/^\S{1,32}$/s.test(name)) {
+      throw new BadRequestException('昵称长度需在 1~32 个字符之间');
+    }
+    const plainPassword = assertLoginPassword(password);
+    const passwordHash = await hashPassword(plainPassword);
     // 凭证重放或并发注册：号码已有账号时直接当作登录，不再建号。
     const existing = await this.findUserByPhone(payload.phone);
     if (existing) {
       const active = await this.requireActiveUser(existing.id);
       await this.smsCodes.consumeCode(payload.phone);
       return this.issue(active);
+    }
+    const takenAccount = await this.prisma.userPasswordCredential.findUnique({
+      where: { account: payload.phone },
+    });
+    if (takenAccount) {
+      throw new BadRequestException('登录账号已被占用，请换一个手机号');
     }
     const now = await this.clock.now();
     let user: User;
@@ -695,12 +713,21 @@ export class UsersService implements OnModuleInit {
         const created = await tx.user.create({
           data: {
             status: USER_STATUS_ACTIVE,
-            nickname: payload.nickname,
+            nickname: name,
             avatarUrl: null,
             phone: payload.phone,
             inviteCode: null,
             member: false,
             seated: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        await tx.userPasswordCredential.create({
+          data: {
+            userId: created.id,
+            account: payload.phone,
+            passwordHash,
             createdAt: now,
             updatedAt: now,
           },
@@ -717,6 +744,7 @@ export class UsersService implements OnModuleInit {
           await this.smsCodes.consumeCode(payload.phone);
           return this.issue(active);
         }
+        throw new BadRequestException('登录账号已被占用，请换一个手机号');
       }
       throw error;
     }
@@ -835,6 +863,59 @@ export class UsersService implements OnModuleInit {
     return this.issue(await this.requireActiveUser(userId));
   }
 
+  /** H5 设置页读取登录密码是否已设置。 */
+  async hasLoginPassword(userId: bigint): Promise<boolean> {
+    const credential = await this.prisma.userPasswordCredential.findUnique({
+      where: { userId },
+    });
+    return Boolean(credential);
+  }
+
+  /**
+   * 短信验证后设置或重设 H5 登录密码。手机号即登录账号；
+   * 验证码校验通过后才写库，成功后消费验证码。
+   */
+  async setLoginPassword(
+    userId: bigint,
+    code: string,
+    password: string,
+  ): Promise<UserSessionResult> {
+    const user = await this.requireActiveUser(userId);
+    if (!user.phone) {
+      throw new BadRequestException('未绑定手机号，无法短信验证');
+    }
+    const plain = assertLoginPassword(password);
+    await this.smsCodes.verifyCode(user.phone, code.trim());
+    const passwordHash = await hashPassword(plain);
+    const now = await this.clock.now();
+    const existing = await this.prisma.userPasswordCredential.findUnique({ where: { userId } });
+    try {
+      if (existing) {
+        await this.prisma.userPasswordCredential.update({
+          where: { userId },
+          data: { account: user.phone, passwordHash, updatedAt: now },
+        });
+      } else {
+        await this.prisma.userPasswordCredential.create({
+          data: {
+            userId,
+            account: user.phone,
+            passwordHash,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+      }
+    } catch (error) {
+      if (isUniqueConflict(error)) {
+        throw new BadRequestException('登录账号已被占用');
+      }
+      throw error;
+    }
+    await this.smsCodes.consumeCode(user.phone);
+    return this.issue(user);
+  }
+
   private dummyPasswordHash(): Promise<string> {
     this.dummyHash ??= hashPassword('not-a-login-password');
     return this.dummyHash;
@@ -844,6 +925,11 @@ export class UsersService implements OnModuleInit {
 
   private async issue(user: User): Promise<UserSessionResult> {
     const issued = await this.tokens.issue(user.id);
+    const [credential, member, mallOpenToNonMembers] = await Promise.all([
+      this.prisma.userPasswordCredential.findUnique({ where: { userId: user.id } }),
+      this.isMember(user.id),
+      this.settings.isMallOpenToNonMembers(),
+    ]);
     return {
       token: issued.token,
       tokenType: 'Bearer',
@@ -854,10 +940,11 @@ export class UsersService implements OnModuleInit {
         avatarUrl: user.avatarUrl,
         phone: user.phone,
         inviteCode: user.inviteCode,
-        member: await this.isMember(user.id),
+        member,
         status: user.status,
       },
-      mallOpenToNonMembers: await this.settings.isMallOpenToNonMembers(),
+      mallOpenToNonMembers,
+      passwordSet: Boolean(credential),
     };
   }
 
