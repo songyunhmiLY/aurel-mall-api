@@ -830,6 +830,11 @@ export class UsersService implements OnModuleInit {
     return this.issue(user);
   }
 
+  /** 用现有登录令牌恢复用户资料，并签发续期后的令牌。 */
+  async refreshSession(userId: bigint): Promise<UserSessionResult> {
+    return this.issue(await this.requireActiveUser(userId));
+  }
+
   private dummyPasswordHash(): Promise<string> {
     this.dummyHash ??= hashPassword('not-a-login-password');
     return this.dummyHash;

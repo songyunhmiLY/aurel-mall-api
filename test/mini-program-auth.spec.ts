@@ -77,6 +77,21 @@ describe('mini program login and preview auth', () => {
     expect(db.userIdentity.rows.filter((row) => row.identifier === 'openid-x')).toHaveLength(0);
   });
 
+  it('refreshes a real session with the existing token', async () => {
+    const { db, users, wechat, tokens } = buildStage1();
+    await users.onModuleInit();
+    wechat.logins.set('code-session', { openid: 'openid-session', unionid: null });
+    wechat.phones.set('phone-session', '13800138009');
+    const created = await registerInvited(users, 'code-session', 'phone-session');
+
+    const refreshed = await users.refreshSession(created.user.id);
+    expect(refreshed.user.id).toBe(created.user.id);
+    expect(refreshed.user.member).toBe(false);
+    await expect(tokens.verify(refreshed.token)).resolves.toEqual({ sub: created.user.id });
+    await expect(users.refreshSession(999999n)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(db.user.rows).toHaveLength(2);
+  });
+
   it('rejects a disabled user and does not issue a token', async () => {
     const { db, users, wechat, tokens, adminUsers } = buildStage1();
     await users.onModuleInit();

@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { MiniProgramTokenGuard } from '../../common/auth/mini-program-token.guard';
 import type { UserPrincipal } from '../../common/auth/user-principal';
@@ -16,6 +16,13 @@ import { UsersService } from './users.service';
 @Controller('auth')
 export class AuthController {
   constructor(private readonly users: UsersService) {}
+
+  /** 使用现有令牌恢复并刷新会话，不依赖开发预览身份。 */
+  @Get('session')
+  @UseGuards(MiniProgramTokenGuard)
+  session(@CurrentUser() user: UserPrincipal) {
+    return this.users.refreshSession(user.id);
+  }
 
   @Post('mini/login')
   @HttpCode(200)
