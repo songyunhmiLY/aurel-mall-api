@@ -6,6 +6,7 @@ import { SmsModule } from '../sms/sms.module';
 import { AddressesController } from './addresses.controller';
 import { AddressesService } from './addresses.service';
 import { AuthController } from './auth.controller';
+import { InviteQrController } from './invite-qr.controller';
 import { InviterController } from './inviter.controller';
 import { KycController } from './kyc.controller';
 import { KycService } from './kyc.service';
@@ -16,7 +17,14 @@ import { WechatMiniClient } from './wechat-mini.client';
 
 @Module({
   imports: [AuthModule, ClockModule, SettingsModule, SmsModule],
-  controllers: [AuthController, InviterController, ProfileController, KycController, AddressesController],
+  controllers: [
+    AuthController,
+    InviterController,
+    InviteQrController,
+    ProfileController,
+    KycController,
+    AddressesController,
+  ],
   providers: [
     UsersService,
     KycService,

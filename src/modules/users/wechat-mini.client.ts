@@ -72,6 +72,52 @@ export class WechatMiniClient {
     assertOk(body, new BadGatewayException('微信发货信息上传失败'));
   }
 
+  /**
+   * 生成带邀请码的小程序码，scene 只放 6 位邀请码，落地页固定登录页。
+   * 微信返回二进制图片；失败时返回 JSON 错误体。
+   */
+  async createInviteQrCode(scene: string): Promise<string> {
+    if (!/^\d{6}$/.test(scene)) {
+      throw new BadRequestException('邀请码不正确');
+    }
+    const accessToken = await this.fetchAccessToken();
+    const url = new URL('https://api.weixin.qq.com/wxa/getwxacodeunlimit');
+    url.searchParams.set('access_token', accessToken);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          scene,
+          page: 'pages/auth/login',
+          check_path: false,
+          env_version: this.env.wechatQrEnvVersion,
+          width: 430,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      throw new BadGatewayException('微信接口不可用');
+    }
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!response.ok || contentType.includes('application/json')) {
+      let detail = '';
+      try {
+        const body = (await response.json()) as Record<string, unknown>;
+        detail = typeof body.errmsg === 'string' ? body.errmsg : '';
+      } catch {
+        detail = '';
+      }
+      throw new BadGatewayException(`小程序码生成失败${detail ? `：${detail}` : ''}`);
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length < 1) {
+      throw new BadGatewayException('小程序码生成失败');
+    }
+    return buffer.toString('base64');
+  }
+
   private async fetchAccessToken(): Promise<string> {
     const { appId, appSecret } = this.credentials();
     const url = new URL('https://api.weixin.qq.com/cgi-bin/token');

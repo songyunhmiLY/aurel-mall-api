@@ -18,6 +18,7 @@ export interface AppEnv {
   corsOrigins: string[];
   wechatMiniAppId: string | null;
   wechatMiniAppSecret: string | null;
+  wechatQrEnvVersion: 'release' | 'trial' | 'develop';
   /** 短信验证码通道。weiqu（微趣云）和 aliyun 已实现；tencent 待报备完成后接入。 */
   smsProvider: 'weiqu' | 'aliyun' | 'tencent' | 'none';
   /** 微趣云短信（HTTP 明文 content 通道）。凭据与签名只从环境变量读取。 */
@@ -66,6 +67,7 @@ export function parseAppEnv(source: NodeJS.ProcessEnv): AppEnv {
     corsOrigins: readCorsOrigins(source),
     wechatMiniAppId: readOptional(source, 'WECHAT_MINI_APP_ID'),
     wechatMiniAppSecret: readOptional(source, 'WECHAT_MINI_APP_SECRET'),
+    wechatQrEnvVersion: readWechatQrEnvVersion(source),
     ...readSmsConfig(source),
     ...readAdminBootstrap(source),
     wechatPayNotifyUrl: readNotifyUrl(source),
@@ -316,6 +318,14 @@ function readNotifyUrl(source: NodeJS.ProcessEnv): string | null {
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('WECHAT_PAY_NOTIFY_URL 协议必须是 http 或 https');
+  }
+  return value;
+}
+
+function readWechatQrEnvVersion(source: NodeJS.ProcessEnv): AppEnv['wechatQrEnvVersion'] {
+  const value = source.WECHAT_QR_ENV_VERSION?.trim() || 'trial';
+  if (value !== 'release' && value !== 'trial' && value !== 'develop') {
+    throw new Error('WECHAT_QR_ENV_VERSION 只能是 release、trial 或 develop');
   }
   return value;
 }

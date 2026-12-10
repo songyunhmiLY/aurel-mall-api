@@ -100,6 +100,7 @@ export function stage1Env(overrides: Partial<AppEnv> = {}): AppEnv {
     wechatPayNotifyUrl: null,
     wechatMiniAppId: 'wx-test-app',
     wechatMiniAppSecret: 'test-mini-secret',
+    wechatQrEnvVersion: 'trial',
     smsProvider: 'none',
     weiquSmsUserId: null,
     weiquSmsAccount: null,

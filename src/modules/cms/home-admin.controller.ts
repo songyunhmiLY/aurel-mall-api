@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -19,6 +20,7 @@ import { CmsService } from './cms.service';
 import { ArticleStatusDto, CreateArticleDto, UpdateArticleDto } from './dto/article.dto';
 import { BannerStatusDto, CreateBannerDto, UpdateBannerDto } from './dto/banner.dto';
 import { CreateTickerDto, TickerStatusDto, UpdateTickerDto } from './dto/ticker.dto';
+import { CreateFaqDto, FaqVisibleDto, UpdateFaqDto } from './dto/faq.dto';
 
 @Controller('admin/home')
 @UseGuards(AdminJwtGuard)
@@ -132,6 +134,46 @@ export class HomeAdminController {
     return this.cms.setArticleStatus(parseRouteId(id), body.status);
   }
 
+  @Get('faqs')
+  listFaqs(
+    @Query('visible') visible?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.cms.listAdminFaqs({
+      visible: parseVisible(visible),
+      page: parsePage(page),
+      pageSize: parsePageSize(pageSize),
+    });
+  }
+
+  @Get('faqs/:id')
+  getFaq(@Param('id') id: string) {
+    return this.cms.getAdminFaq(parseRouteId(id));
+  }
+
+  @Post('faqs')
+  @HttpCode(200)
+  createFaq(@Body() body: CreateFaqDto) {
+    return this.cms.createFaq(body);
+  }
+
+  @Put('faqs/:id')
+  updateFaq(@Param('id') id: string, @Body() body: UpdateFaqDto) {
+    return this.cms.updateFaq(parseRouteId(id), body);
+  }
+
+  @Post('faqs/:id/visible')
+  @HttpCode(200)
+  setFaqVisible(@Param('id') id: string, @Body() body: FaqVisibleDto) {
+    return this.cms.setFaqVisible(parseRouteId(id), body.visible);
+  }
+
+  @Delete('faqs/:id')
+  deleteFaq(@Param('id') id: string) {
+    return this.cms.deleteFaq(parseRouteId(id));
+  }
+
   /** 富文本插图上传，multipart 字段名是 file。 */
   @Post('images')
   @UseInterceptors(
@@ -149,4 +191,11 @@ function blankToUndefined(value: string | undefined): string | undefined {
     return undefined;
   }
   return value.trim();
+}
+
+function parseVisible(value: string | undefined): boolean | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return undefined;
 }

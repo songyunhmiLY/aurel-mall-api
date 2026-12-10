@@ -1163,6 +1163,11 @@ export class UsersService implements OnModuleInit {
     };
   }
 
+  async inviteCodeOf(userId: bigint): Promise<string | null> {
+    const user = await this.requireActiveUser(userId);
+    return user.inviteCode;
+  }
+
   private async requireActiveUser(userId: bigint): Promise<User> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || user.status !== USER_STATUS_ACTIVE) {

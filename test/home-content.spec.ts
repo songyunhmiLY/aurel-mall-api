@@ -345,4 +345,53 @@ describe('homepage banners, tickers, and articles', () => {
     expect(Buffer.from(row.data).equals(png)).toBe(true);
     await expect(cms.getImage(999n)).rejects.toThrow('图片不存在');
   });
+
+  it('shows only visible FAQs in sort order and keeps hidden ones in admin', async () => {
+    const { cms } = buildCms();
+    const second = await cms.createFaq({
+      question: '第二条',
+      answer: '答案二',
+      sortOrder: 20,
+      visible: true,
+    });
+    const hidden = await cms.createFaq({
+      question: '隐藏条',
+      answer: '答案隐藏',
+      sortOrder: 5,
+      visible: false,
+    });
+    const first = await cms.createFaq({
+      question: '第一条',
+      answer: '答案一',
+      sortOrder: 10,
+      visible: true,
+    });
+
+    const visible = await cms.listCurrentFaqs();
+    expect(visible.items.map((item) => item.id)).toEqual([first.id, second.id]);
+    expect(visible.items[0]).toEqual({
+      id: first.id,
+      question: '第一条',
+      answer: '答案一',
+      sortOrder: 10,
+    });
+    expect(visible.items[0]).not.toHaveProperty('visible');
+
+    const admin = await cms.listAdminFaqs({ page: 1, pageSize: 20 });
+    expect(admin.items.map((item) => item.id)).toEqual([hidden.id, first.id, second.id]);
+    expect(toJsonSafe(admin.items[0])).toMatchObject({ visible: false });
+
+    const off = await cms.setFaqVisible(second.id, false);
+    expect(off.visible).toBe(false);
+    expect((await cms.listCurrentFaqs()).items.map((item) => item.id)).toEqual([first.id]);
+
+    const hiddenOnly = await cms.listAdminFaqs({ visible: false, page: 1, pageSize: 20 });
+    expect(hiddenOnly.items.map((item) => item.id).sort()).toEqual([hidden.id, second.id].sort());
+
+    await cms.updateFaq(first.id, { question: '改过的第一条', answer: '新答案' });
+    expect((await cms.getAdminFaq(first.id)).question).toBe('改过的第一条');
+
+    await cms.deleteFaq(hidden.id);
+    await expect(cms.getAdminFaq(hidden.id)).rejects.toThrow('常见问题不存在');
+  });
 });

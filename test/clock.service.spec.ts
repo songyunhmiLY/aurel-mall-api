@@ -18,6 +18,7 @@ function env(allowClockOverride: boolean): AppEnv {
     adminJwtSecret: 'test-secret-admin',
     wechatMiniAppId: null,
     wechatMiniAppSecret: null,
+    wechatQrEnvVersion: 'trial',
     miniProgramTokenSecret: 'test-secret-mini',
     corsOrigins: [],
     adminBootstrapUsername: null,

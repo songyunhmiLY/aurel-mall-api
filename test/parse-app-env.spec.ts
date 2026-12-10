@@ -200,6 +200,16 @@ describe('locked runtime config', () => {
     ).toThrow(/WECHAT_PAY_NOTIFY_URL/);
   });
 
+  it('reads the mini program QR version from the environment', () => {
+    expect(parseAppEnv(example).wechatQrEnvVersion).toBe('trial');
+    expect(
+      parseAppEnv({ ...example, WECHAT_QR_ENV_VERSION: 'release' }).wechatQrEnvVersion,
+    ).toBe('release');
+    expect(() => parseAppEnv({ ...example, WECHAT_QR_ENV_VERSION: 'preview' })).toThrow(
+      /WECHAT_QR_ENV_VERSION/,
+    );
+  });
+
   it('lets the two cofounder rates override the shared fallback', () => {
     const overridden = parseAppEnv({
       ...example,

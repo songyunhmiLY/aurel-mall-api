@@ -426,6 +426,7 @@ export class Stage1Db {
   readonly banner = new MemoryTable([]);
   readonly article = new MemoryTable([]);
   readonly ticker = new MemoryTable([]);
+  readonly faq = new MemoryTable([]);
   readonly cmsImage = new MemoryTable([]);
 
   async $queryRaw(
@@ -601,6 +602,7 @@ export class Stage1Db {
       this.banner,
       this.article,
       this.ticker,
+      this.faq,
       this.cmsImage,
     ];
   }

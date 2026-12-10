@@ -70,6 +70,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       WECHAT_MINI_APP_ID: ${WECHAT_MINI_APP_ID:-}
       WECHAT_MINI_APP_SECRET: ${WECHAT_MINI_APP_SECRET:-}
+      WECHAT_QR_ENV_VERSION: ${WECHAT_QR_ENV_VERSION:-trial}
       # H5 短信登录通道。默认 none，未配置时服务照常启动，只是验证码接口不可用。
       SMS_PROVIDER: ${SMS_PROVIDER:-none}
       WEIQU_SMS_USER_ID: ${WEIQU_SMS_USER_ID:-}

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { Article, Banner, CmsImage, Prisma, Ticker } from '@prisma/client';
+import type { Article, Banner, CmsImage, Faq, Prisma, Ticker } from '@prisma/client';
 import { ClockService } from '../../common/clock/clock.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import {
@@ -7,6 +7,8 @@ import {
   ARTICLE_STATUSES,
   ARTICLE_SUMMARY_MAX,
   ARTICLE_TITLE_MAX,
+  FAQ_ANSWER_MAX,
+  FAQ_QUESTION_MAX,
   BANNER_STATUSES,
   BANNER_TITLE_MAX,
   CMS_KINDS,
@@ -82,6 +84,19 @@ export interface AdminArticleView {
   updatedAt: string;
 }
 
+export interface MemberFaqView {
+  id: bigint;
+  question: string;
+  answer: string;
+  sortOrder: number;
+}
+
+export interface AdminFaqView extends MemberFaqView {
+  visible: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AdminImageUploadView {
   /** 相对路径，前端负责拼成绝对地址后再写进正文。 */
   url: string;
@@ -128,6 +143,19 @@ export interface ArticleUpdateInput {
   summary?: string;
   body?: string;
   coverUrl?: string | null;
+}
+
+export interface FaqWriteInput {
+  question: string;
+  answer: string;
+  sortOrder?: number;
+  visible?: boolean;
+}
+
+export interface FaqUpdateInput {
+  question?: string;
+  answer?: string;
+  sortOrder?: number;
 }
 
 /**
@@ -326,6 +354,88 @@ export class CmsService {
     return toAdminTicker(row);
   }
 
+  async listCurrentFaqs(): Promise<{ items: MemberFaqView[] }> {
+    const rows = await this.prisma.faq.findMany({
+      where: { visible: true },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    });
+    return { items: rows.map(toMemberFaq) };
+  }
+
+  async listAdminFaqs(query: { visible?: boolean; page: number; pageSize: number }): Promise<
+    PageResult<AdminFaqView>
+  > {
+    const where: Prisma.FaqWhereInput = {};
+    if (query.visible !== undefined) {
+      where.visible = query.visible;
+    }
+    const [total, rows] = await Promise.all([
+      this.prisma.faq.count({ where }),
+      this.prisma.faq.findMany({
+        where,
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+    ]);
+    return { items: rows.map(toAdminFaq), total, page: query.page, pageSize: query.pageSize };
+  }
+
+  async getAdminFaq(id: bigint): Promise<AdminFaqView> {
+    return toAdminFaq(await this.requireFaq(id));
+  }
+
+  async createFaq(input: FaqWriteInput): Promise<AdminFaqView> {
+    const now = await this.clock.now();
+    const row = await this.prisma.faq.create({
+      data: {
+        question: requiredText(input.question, '问题', FAQ_QUESTION_MAX),
+        answer: requiredText(input.answer, '答案', FAQ_ANSWER_MAX),
+        sortOrder: input.sortOrder === undefined ? 0 : assertSort(input.sortOrder),
+        visible: input.visible === undefined ? false : input.visible,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    return toAdminFaq(row);
+  }
+
+  async updateFaq(id: bigint, input: FaqUpdateInput): Promise<AdminFaqView> {
+    const current = await this.requireFaq(id);
+    const now = await this.clock.now();
+    const row = await this.prisma.faq.update({
+      where: { id },
+      data: {
+        question:
+          input.question === undefined
+            ? current.question
+            : requiredText(input.question, '问题', FAQ_QUESTION_MAX),
+        answer:
+          input.answer === undefined
+            ? current.answer
+            : requiredText(input.answer, '答案', FAQ_ANSWER_MAX),
+        sortOrder: input.sortOrder === undefined ? current.sortOrder : assertSort(input.sortOrder),
+        updatedAt: now,
+      },
+    });
+    return toAdminFaq(row);
+  }
+
+  async setFaqVisible(id: bigint, visible: boolean): Promise<AdminFaqView> {
+    await this.requireFaq(id);
+    const now = await this.clock.now();
+    const row = await this.prisma.faq.update({
+      where: { id },
+      data: { visible, updatedAt: now },
+    });
+    return toAdminFaq(row);
+  }
+
+  async deleteFaq(id: bigint): Promise<void> {
+    await this.requireFaq(id);
+    await this.prisma.faq.delete({ where: { id } });
+  }
+
   async listAdminArticles(query: {
     kind?: string;
     status?: string;
@@ -472,6 +582,14 @@ export class CmsService {
     return row;
   }
 
+  private async requireFaq(id: bigint): Promise<Faq> {
+    const row = await this.prisma.faq.findUnique({ where: { id } });
+    if (!row) {
+      throw new NotFoundException('常见问题不存在');
+    }
+    return row;
+  }
+
   private async requireArticle(id: bigint): Promise<Article> {
     const row = await this.prisma.article.findUnique({ where: { id } });
     if (!row) {
@@ -512,6 +630,24 @@ function toAdminTicker(row: Ticker): AdminTickerView {
   return {
     ...toMemberTicker(row),
     status: row.status,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toMemberFaq(row: Faq): MemberFaqView {
+  return {
+    id: row.id,
+    question: row.question,
+    answer: row.answer,
+    sortOrder: row.sortOrder,
+  };
+}
+
+function toAdminFaq(row: Faq): AdminFaqView {
+  return {
+    ...toMemberFaq(row),
+    visible: row.visible,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

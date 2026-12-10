@@ -38,6 +38,11 @@ export class HomePublicController {
   article(@Param('id') id: string) {
     return this.cms.getCurrentArticle(parseRouteId(id));
   }
+
+  @Get('faqs')
+  faqs() {
+    return this.cms.listCurrentFaqs();
+  }
 }
 
 function blankToUndefined(value: string | undefined): string | undefined {

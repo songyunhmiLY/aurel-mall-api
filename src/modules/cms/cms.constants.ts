@@ -21,6 +21,8 @@ export const ARTICLE_TITLE_MAX = 200;
 export const ARTICLE_SUMMARY_MAX = 500;
 /** 正文是富文本 HTML，标记本身占字符，放宽到 6 万。 */
 export const ARTICLE_BODY_MAX = 60_000;
+export const FAQ_QUESTION_MAX = 200;
+export const FAQ_ANSWER_MAX = 4000;
 /** 正文里允许出现的图片/链接协议。 */
 export const ARTICLE_ALLOWED_SCHEMES = ['http', 'https'] as const;
 /** 编辑器图片上传单张上限（字节）。 */
