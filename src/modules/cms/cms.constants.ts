@@ -23,6 +23,21 @@ export const ARTICLE_SUMMARY_MAX = 500;
 export const ARTICLE_BODY_MAX = 60_000;
 export const FAQ_QUESTION_MAX = 200;
 export const FAQ_ANSWER_MAX = 4000;
+export const AGREEMENT_KIND_TERMS = 'terms';
+export const AGREEMENT_KIND_PRIVACY = 'privacy';
+export const AGREEMENT_KINDS = [AGREEMENT_KIND_TERMS, AGREEMENT_KIND_PRIVACY] as const;
+export const AGREEMENT_PLATFORM_DEFAULT = 'default';
+export const AGREEMENT_PLATFORM_H5 = 'h5';
+export const AGREEMENT_PLATFORM_MP_WEIXIN = 'mp-weixin';
+export const AGREEMENT_PLATFORM_APP = 'app';
+export const AGREEMENT_PLATFORMS = [
+  AGREEMENT_PLATFORM_DEFAULT,
+  AGREEMENT_PLATFORM_H5,
+  AGREEMENT_PLATFORM_MP_WEIXIN,
+  AGREEMENT_PLATFORM_APP,
+] as const;
+export const AGREEMENT_TITLE_MAX = 200;
+export const AGREEMENT_BODY_MAX = 60_000;
 /** 正文里允许出现的图片/链接协议。 */
 export const ARTICLE_ALLOWED_SCHEMES = ['http', 'https'] as const;
 /** 编辑器图片上传单张上限（字节）。 */

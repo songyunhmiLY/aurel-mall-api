@@ -17,6 +17,7 @@ import { AdminJwtGuard } from '../../common/auth/admin-jwt.guard';
 import { parsePage, parsePageSize, parseRouteId } from '../../common/http/parse-id';
 import { CMS_IMAGE_MAX_BYTES } from './cms.constants';
 import { CmsService } from './cms.service';
+import { SaveAgreementDto } from './dto/agreement.dto';
 import { ArticleStatusDto, CreateArticleDto, UpdateArticleDto } from './dto/article.dto';
 import { BannerStatusDto, CreateBannerDto, UpdateBannerDto } from './dto/banner.dto';
 import { CreateTickerDto, TickerStatusDto, UpdateTickerDto } from './dto/ticker.dto';
@@ -172,6 +173,16 @@ export class HomeAdminController {
   @Delete('faqs/:id')
   deleteFaq(@Param('id') id: string) {
     return this.cms.deleteFaq(parseRouteId(id));
+  }
+
+  @Get('agreements')
+  listAgreements() {
+    return this.cms.listAdminAgreements();
+  }
+
+  @Put('agreements')
+  saveAgreement(@Body() body: SaveAgreementDto) {
+    return this.cms.saveAgreement(body);
   }
 
   /** 富文本插图上传，multipart 字段名是 file。 */

@@ -394,4 +394,49 @@ describe('homepage banners, tickers, and articles', () => {
     await cms.deleteFaq(hidden.id);
     await expect(cms.getAdminFaq(hidden.id)).rejects.toThrow('常见问题不存在');
   });
+
+  it('saves agreements per platform and falls back to the default document', async () => {
+    const { cms } = buildCms();
+    const initial = await cms.listAdminAgreements();
+    expect(initial.items).toHaveLength(8);
+    expect(initial.items.every((item) => item.id === null)).toBe(true);
+
+    const fallback = await cms.saveAgreement({
+      kind: 'terms',
+      platform: 'default',
+      title: '通用用户协议',
+      body: '<p>通用</p><script>alert(1)</script>',
+    });
+    expect(fallback.body).toBe('<p>通用</p>');
+
+    const h5 = await cms.saveAgreement({
+      kind: 'terms',
+      platform: 'h5',
+      title: 'H5 用户协议',
+      body: '<h3>H5</h3><p>内容</p>',
+    });
+    expect(h5.platform).toBe('h5');
+    expect((await cms.getCurrentAgreement('terms', 'h5')).title).toBe('H5 用户协议');
+    expect((await cms.getCurrentAgreement('terms', 'app')).title).toBe('通用用户协议');
+    expect((await cms.getCurrentAgreement('terms')).title).toBe('通用用户协议');
+
+    const saved = await cms.saveAgreement({
+      kind: 'terms',
+      platform: 'h5',
+      title: 'H5 新协议',
+      body: '<p>新内容</p>',
+    });
+    expect(saved.id).toBe(h5.id);
+    expect(saved.title).toBe('H5 新协议');
+    expect((await cms.listAdminAgreements()).items).toHaveLength(8);
+
+    await expect(
+      cms.saveAgreement({
+        kind: 'unknown',
+        platform: 'h5',
+        title: '错误协议',
+        body: '<p>错误</p>',
+      }),
+    ).rejects.toThrow('协议类型不正确');
+  });
 });

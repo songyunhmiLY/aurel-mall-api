@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { Article, Banner, CmsImage, Faq, Prisma, Ticker } from '@prisma/client';
+import type { Agreement, Article, Banner, CmsImage, Faq, Prisma, Ticker } from '@prisma/client';
 import { ClockService } from '../../common/clock/clock.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import {
@@ -9,6 +9,11 @@ import {
   ARTICLE_TITLE_MAX,
   FAQ_ANSWER_MAX,
   FAQ_QUESTION_MAX,
+  AGREEMENT_BODY_MAX,
+  AGREEMENT_KINDS,
+  AGREEMENT_PLATFORM_DEFAULT,
+  AGREEMENT_PLATFORMS,
+  AGREEMENT_TITLE_MAX,
   BANNER_STATUSES,
   BANNER_TITLE_MAX,
   CMS_KINDS,
@@ -97,6 +102,18 @@ export interface AdminFaqView extends MemberFaqView {
   updatedAt: string;
 }
 
+export interface MemberAgreementView {
+  kind: string;
+  platform: string;
+  title: string;
+  body: string;
+  updatedAt: string;
+}
+
+export interface AdminAgreementView extends MemberAgreementView {
+  id: string | null;
+}
+
 export interface AdminImageUploadView {
   /** 相对路径，前端负责拼成绝对地址后再写进正文。 */
   url: string;
@@ -156,6 +173,13 @@ export interface FaqUpdateInput {
   question?: string;
   answer?: string;
   sortOrder?: number;
+}
+
+export interface AgreementSaveInput {
+  kind: string;
+  platform: string;
+  title: string;
+  body: string;
 }
 
 /**
@@ -436,6 +460,64 @@ export class CmsService {
     await this.prisma.faq.delete({ where: { id } });
   }
 
+  async listAdminAgreements(): Promise<{ items: AdminAgreementView[] }> {
+    const rows = await this.prisma.agreement.findMany();
+    const found = new Map(rows.map((row) => [`${row.kind}:${row.platform}`, row]));
+    const items: AdminAgreementView[] = [];
+    for (const kind of AGREEMENT_KINDS) {
+      for (const platform of AGREEMENT_PLATFORMS) {
+        const row = found.get(`${kind}:${platform}`);
+        items.push(
+          row
+            ? toAdminAgreement(row)
+            : { id: null, kind, platform, title: '', body: '', updatedAt: '' },
+        );
+      }
+    }
+    return { items };
+  }
+
+  async saveAgreement(input: AgreementSaveInput): Promise<AdminAgreementView> {
+    const kind = parseAgreementKind(input.kind);
+    const platform = parseAgreementPlatform(input.platform);
+    const title = requiredText(input.title, '标题', AGREEMENT_TITLE_MAX);
+    const body = requiredAgreementBody(input.body);
+    const current = await this.prisma.agreement.findFirst({ where: { kind, platform } });
+    const now = await this.clock.now();
+    const row = current
+      ? await this.prisma.agreement.update({
+          where: { id: current.id },
+          data: { title, body, updatedAt: now },
+        })
+      : await this.prisma.agreement.create({
+          data: { kind, platform, title, body, createdAt: now, updatedAt: now },
+        });
+    return toAdminAgreement(row);
+  }
+
+  async getCurrentAgreement(
+    kindValue: string,
+    platformValue?: string,
+  ): Promise<MemberAgreementView> {
+    const kind = parseAgreementKind(kindValue);
+    const requested = platformValue?.trim() || AGREEMENT_PLATFORM_DEFAULT;
+    const platform = parseAgreementPlatform(requested, true);
+    let row = await this.prisma.agreement.findFirst({ where: { kind, platform } });
+    if (!row && platform !== AGREEMENT_PLATFORM_DEFAULT) {
+      row = await this.prisma.agreement.findFirst({
+        where: { kind, platform: AGREEMENT_PLATFORM_DEFAULT },
+      });
+    }
+    if (!row) throw new NotFoundException('协议内容不存在');
+    return {
+      kind,
+      platform,
+      title: row.title,
+      body: row.body,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
   async listAdminArticles(query: {
     kind?: string;
     status?: string;
@@ -653,6 +735,17 @@ function toAdminFaq(row: Faq): AdminFaqView {
   };
 }
 
+function toAdminAgreement(row: Agreement): AdminAgreementView {
+  return {
+    id: row.id.toString(),
+    kind: row.kind,
+    platform: row.platform,
+    title: row.title,
+    body: row.body,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
 function toMemberArticleListItem(row: Article): MemberArticleListItem | null {
   if (row.publishedAt === null) {
     return null;
@@ -695,6 +788,21 @@ function parseKind(kind: string): string {
     throw new BadRequestException('内容类型不正确');
   }
   return kind;
+}
+
+function parseAgreementKind(kind: string): string {
+  if (!(AGREEMENT_KINDS as readonly string[]).includes(kind)) {
+    throw new BadRequestException('协议类型不正确');
+  }
+  return kind;
+}
+
+function parseAgreementPlatform(platform: string, fallback = false): string {
+  if ((AGREEMENT_PLATFORMS as readonly string[]).includes(platform)) {
+    return platform;
+  }
+  if (fallback) return AGREEMENT_PLATFORM_DEFAULT;
+  throw new BadRequestException('前端类型不正确');
 }
 
 function parseBannerStatus(status: string): string {
@@ -740,6 +848,21 @@ function requiredBody(value: string): string {
   }
   const safe = sanitizeRichText(trimmed).trim();
   if (safe.length < 1 || safe.length > ARTICLE_BODY_MAX) {
+    throw new BadRequestException('正文不正确');
+  }
+  return safe;
+}
+
+function requiredAgreementBody(value: string): string {
+  if (typeof value !== 'string') {
+    throw new BadRequestException('正文不正确');
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < 1) {
+    throw new BadRequestException('正文不正确');
+  }
+  const safe = sanitizeRichText(trimmed).trim();
+  if (safe.length < 1 || safe.length > AGREEMENT_BODY_MAX) {
     throw new BadRequestException('正文不正确');
   }
   return safe;

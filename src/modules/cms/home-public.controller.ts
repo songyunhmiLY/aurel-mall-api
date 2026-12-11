@@ -43,6 +43,11 @@ export class HomePublicController {
   faqs() {
     return this.cms.listCurrentFaqs();
   }
+
+  @Get('agreements/:kind')
+  agreement(@Param('kind') kind: string, @Query('platform') platform?: string) {
+    return this.cms.getCurrentAgreement(kind, blankToUndefined(platform));
+  }
 }
 
 function blankToUndefined(value: string | undefined): string | undefined {
