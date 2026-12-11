@@ -12,6 +12,7 @@ import {
   isWechatTimestampFresh,
   maskApiV3Key,
   parseMerchantCertificateMaterial,
+  parseWechatPayPublicKey,
   signJsapiPay,
   signWechatRequest,
   verifyWechatCallbackSignature,
@@ -36,6 +37,16 @@ describe('wechat pay crypto', () => {
     expect(() =>
       parseMerchantCertificateMaterial(`${material.certificatePem}\n${other.privateKeyPem}`),
     ).toThrow(/不匹配/);
+  });
+
+  it('parses a wechat pay public key and rejects invalid PEM', () => {
+    expect(parseWechatPayPublicKey(publicKeyPem)).toContain('BEGIN PUBLIC KEY');
+    expect(() => parseWechatPayPublicKey('not-a-public-key')).toThrow(/BEGIN PUBLIC KEY/);
+    expect(() =>
+      parseWechatPayPublicKey('-----BEGIN PUBLIC KEY-----\nbroken\n-----END PUBLIC KEY-----'),
+    ).toThrow(/无法解析/);
+    // 证书 PEM 不是公钥 PEM，必须拒绝。
+    expect(() => parseWechatPayPublicKey(material.certificatePem)).toThrow(/BEGIN PUBLIC KEY/);
   });
 
   it('round-trips an AEAD payload and masks the api v3 key', () => {

@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/http/all-exceptions.filter';
 import { ResponseInterceptor } from './common/http/response.interceptor';
+import { runWithClientIp } from './common/request/client-ip';
 import type { AppEnv } from './config/app-env';
 import { APP_ENV } from './config/tokens';
 
@@ -23,6 +24,10 @@ async function bootstrap(): Promise<void> {
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
+
+  // 每个请求把客户端 IP 放进上下文，供登录签发时记录。
+  // 反代已在 X-Real-IP 写入 TCP 层真实 IP，不依赖 Express 的 trust proxy。
+  app.use(runWithClientIp);
 
   const env = app.get<AppEnv>(APP_ENV);
   applyCors(app, env);

@@ -329,8 +329,8 @@ describe('two-phase one-tap login and register', () => {
   });
 });
 
-describe('mini program account claim (new openid + registered phone)', () => {
-  it('requires the SMS code to claim a registered phone onto a new openid, then logs into the same account', async () => {
+describe('mini program auto claim (new openid + registered phone)', () => {
+  it('auto-claims a registered phone onto a new openid without any SMS, then reuses the same account', async () => {
     const { db, users, wechat, smsCodes } = buildStage1();
     await users.onModuleInit();
     // 既有账号：用微信 A + 手机号 13800138000 注册。
@@ -338,91 +338,84 @@ describe('mini program account claim (new openid + registered phone)', () => {
     wechat.phones.set('phone-a', '13800138000');
     const owner = await registerInvited(users, 'code-a', 'phone-a');
 
-    // 新微信授权到同一个已注册手机号：不能直接建号，也不能凭号码放行。
+    // 新微信授权到同一个已注册手机号：实时验证已证明持有，直接认领，不发短信、不多建号。
     wechat.logins.set('code-b', { openid: 'openid-b', unionid: 'union-b' });
-    const first = await users.loginOrRegisterWithPhone('code-b', 'phone-a');
-    expect(first.status).toBe('need_verify');
-    if (first.status !== 'need_verify') {
-      throw new Error('expected need_verify');
+    const claimed = await users.loginOrRegisterWithPhone('code-b', 'phone-a');
+    expect(claimed.status).toBe('ok');
+    if (claimed.status !== 'ok') {
+      throw new Error('expected ok for an auto-claimed existing account');
     }
-    expect(first.phoneMasked).toBe('138****8000');
-    expect(db.user.rows).toHaveLength(2); // 根账户 + 既有账号，没有多建号
-    expect(db.userIdentity.rows.filter((row) => row.identifier === 'openid-b')).toHaveLength(0);
-
-    // 认领凭证可用于向该号码发验证码，前端无需拿到完整号码。
-    const sent = await users.sendMiniClaimCode(first.claimTicket);
-    expect(sent.expiresInSeconds).toBe(300);
-    expect(smsCodes.sent).toEqual(['13800138000']);
-
-    // 错误验证码被拒，且不绑定 openid。
-    smsCodes.failVerify = true;
-    await expect(users.claimMiniAccount(first.claimTicket, '000000')).rejects.toThrow(
-      '验证码不正确',
-    );
-    expect(db.userIdentity.rows.filter((row) => row.identifier === 'openid-b')).toHaveLength(0);
-    smsCodes.failVerify = false;
-
-    // 正确验证码：openid 绑到既有账号，登录同一账号，验证码被消费。
-    const claimed = await users.claimMiniAccount(first.claimTicket, '123456');
+    expect(claimed.claimed).toBe(true);
     expect(claimed.user.id).toBe(owner.user.id);
-    expect(smsCodes.consumed).toContain('13800138000');
+    expect(smsCodes.sent).toEqual([]); // 全程不发自有短信验证码
     const bound = db.userIdentity.rows.find((row) => row.identifier === 'openid-b');
     expect(bound?.userId).toBe(owner.user.id);
     expect(bound?.provider).toBe(IDENTITY_PROVIDERS.wechatMini);
     expect(bound?.unionId).toBe('union-b');
-    expect(db.user.rows).toHaveLength(2);
+    expect(db.user.rows).toHaveLength(2); // 根账户 + 既有账号
+    // 既有资料不被覆盖。
+    expect(db.user.rows.find((row) => row.id === owner.user.id)?.nickname).toBe(
+      owner.user.nickname,
+    );
 
-    // 认领后再登录：openid 已命中，直接登录。
+    // 认领后再登录：openid 已命中，直接登录，不再标记 claimed。
     const again = await users.loginOrRegisterWithPhone('code-b', 'phone-a');
     expect(again.status).toBe('ok');
     if (again.status === 'ok') {
       expect(again.user.id).toBe(owner.user.id);
+      expect(again.claimed).toBeUndefined();
     }
-
-    // 凭证重放：openid 已存在，等价登录，不会重复绑身份、不会多建号。
-    const replay = await users.claimMiniAccount(first.claimTicket, '123456');
-    expect(replay.user.id).toBe(owner.user.id);
     expect(db.userIdentity.rows.filter((row) => row.identifier === 'openid-b')).toHaveLength(1);
   });
 
-  it('rejects tampered, wrong-type and expired-shaped claim tickets', async () => {
+  it('keeps a phone owned by another account intact and does not merge accounts', async () => {
     const { db, users, wechat } = buildStage1();
     await users.onModuleInit();
+    // 两个独立账号，各自绑定一个手机号。
     wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
     wechat.phones.set('phone-a', '13800138000');
-    await registerInvited(users, 'code-a', 'phone-a');
-
+    const ownerA = await registerInvited(users, 'code-a', 'phone-a');
     wechat.logins.set('code-b', { openid: 'openid-b', unionid: null });
-    const claim = await users.loginOrRegisterWithPhone('code-b', 'phone-a');
-    if (claim.status !== 'need_verify') {
-      throw new Error('expected need_verify');
-    }
-    const tampered = claim.claimTicket.endsWith('A')
-      ? `${claim.claimTicket.slice(0, -1)}B`
-      : `${claim.claimTicket.slice(0, -1)}A`;
-    await expect(users.claimMiniAccount('short', '123456')).rejects.toThrow(/凭证无效/);
-    await expect(users.claimMiniAccount(tampered, '123456')).rejects.toThrow(/凭证无效/);
+    wechat.phones.set('phone-b', '13900139000');
+    const ownerB = await registerInvited(users, 'code-b', 'phone-b');
 
-    // 注册凭证不能当认领凭证用（类型混淆防护）。
-    wechat.phones.set('phone-c', '13800138002');
+    // 新微信 C 拿到属于 A 的号码：认领到 A，不因为 B 的存在而合并账号。
     wechat.logins.set('code-c', { openid: 'openid-c', unionid: null });
-    const reg = await users.loginOrRegisterWithPhone('code-c', 'phone-c');
-    if (reg.status !== 'need_register') {
-      throw new Error('expected need_register');
+    const claimed = await users.loginOrRegisterWithPhone('code-c', 'phone-a');
+    expect(claimed.status).toBe('ok');
+    if (claimed.status !== 'ok') {
+      throw new Error('expected ok for auto claim');
     }
-    await expect(users.claimMiniAccount(reg.registerTicket, '123456')).rejects.toThrow(
-      '认领凭证无效',
-    );
-    await expect(users.sendMiniClaimCode(reg.registerTicket)).rejects.toThrow('认领凭证无效');
-    expect(db.userIdentity.rows.filter((row) => row.identifier === 'openid-b')).toHaveLength(0);
+    expect(claimed.user.id).toBe(ownerA.user.id);
+    expect(claimed.claimed).toBe(true);
+    expect(claimed.user.id).not.toBe(ownerB.user.id);
+    expect(db.user.rows.find((row) => row.id === ownerA.user.id)?.phone).toBe('13800138000');
+    expect(db.user.rows.find((row) => row.id === ownerB.user.id)?.phone).toBe('13900139000');
   });
 
-  it('opens a brand-new phone straight to registration without SMS claiming', async () => {
+  it('opens a brand-new phone straight to registration without claiming', async () => {
     const { users, wechat } = buildStage1();
     await users.onModuleInit();
     wechat.logins.set('code-new', { openid: 'openid-new', unionid: null });
     wechat.phones.set('phone-new', '13800138009');
     const first = await users.loginOrRegisterWithPhone('code-new', 'phone-new');
     expect(first.status).toBe('need_register');
+  });
+
+  it('records last login time on every session issue without failing login', async () => {
+    const { db, users, wechat, clock } = buildStage1();
+    await users.onModuleInit();
+    wechat.logins.set('code-a', { openid: 'openid-a', unionid: null });
+    wechat.phones.set('phone-a', '13800138000');
+    const created = await registerInvited(users, 'code-a', 'phone-a');
+
+    const row = () => db.user.rows.find((item) => item.id === created.user.id);
+    expect(row()?.lastLoginAt).toEqual(clock.current);
+    // No HTTP context in unit tests: IP is left unset, time is still written.
+    expect(row()?.lastLoginIp).toBeUndefined();
+
+    clock.current = new Date('2026-11-14T00:00:00.000Z');
+    await users.loginWithMiniProgram('code-a');
+    expect(row()?.lastLoginAt).toEqual(clock.current);
   });
 });

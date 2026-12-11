@@ -16,6 +16,9 @@ model User {
   seated    Boolean
   /// 上次查看系统消息的时间。晚于它的消息算未读，用于小程序红点。
   messagesReadAt DateTime? @map("messages_read_at") @db.DateTime(3)
+  /// 最后一次登录的客户端 IP 与时间，仅记录最后一次，由登录签发时写入。
+  lastLoginIp String? @map("last_login_ip") @db.VarChar(64)
+  lastLoginAt DateTime? @map("last_login_at") @db.DateTime(3)
   createdAt DateTime @map("created_at") @db.DateTime(3)
   updatedAt DateTime @map("updated_at") @db.DateTime(3)
 

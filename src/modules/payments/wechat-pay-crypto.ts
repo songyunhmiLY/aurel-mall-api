@@ -1,6 +1,7 @@
 import {
   createDecipheriv,
   createPrivateKey,
+  createPublicKey,
   createSign,
   sign,
   verify,
@@ -48,6 +49,23 @@ export function parseMerchantCertificateMaterial(pemBundle: string): MerchantCer
     privateKeyPem,
     serialNumber: certificate.serialNumber.toUpperCase(),
   };
+}
+
+/**
+ * 校验并规范化微信支付公钥（商户平台「API安全」下载的 PEM）。
+ * 公钥长期有效，用于回调/应答验签，替代已废弃的平台证书下载模式。
+ */
+export function parseWechatPayPublicKey(pem: string): string {
+  const block = extractPemBlocks(pem, 'PUBLIC KEY')[0];
+  if (!block) {
+    throw new Error('微信支付公钥格式无效，需包含 -----BEGIN PUBLIC KEY-----');
+  }
+  try {
+    createPublicKey(block);
+  } catch {
+    throw new Error('微信支付公钥无法解析');
+  }
+  return block;
 }
 
 export function decryptWechatAesGcm(input: {

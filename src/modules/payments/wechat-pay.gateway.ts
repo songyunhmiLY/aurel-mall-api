@@ -15,6 +15,7 @@ import {
   verifyWechatCallbackSignature,
 } from './wechat-pay-crypto';
 import type { WechatPayCredentials } from './wechat-pay-settings.service';
+import { WECHAT_PAY_PUBLIC_KEY_ID_PREFIX } from './wechat-pay.constants';
 
 /** 同一 out_refund_no 已被微信受理。调用方应结束本地入账，不要换号重试。 */
 export class WechatRefundAlreadyAccepted extends Error {
@@ -142,7 +143,7 @@ export class WechatPayGateway {
     if (!isWechatTimestampFresh(headers.timestamp, now)) {
       throw new UnauthorizedException('微信支付回调时间戳无效');
     }
-    const publicKeyPem = await this.platformCertificatePem(headers.serial, credentials);
+    const publicKeyPem = await this.verificationPublicKey(headers.serial, credentials);
     const valid = verifyWechatCallbackSignature({
       timestamp: headers.timestamp,
       nonce: headers.nonce,
@@ -166,6 +167,31 @@ export class WechatPayGateway {
       throw new BadRequestException('微信支付回调报文无法解密');
     }
     return readTrade(plain);
+  }
+
+  /**
+   * 选择验签公钥：
+   * - 回调头 serial 是配置的微信支付公钥 ID（PUB_KEY_ID_ 前缀）时，直接用后台配置的公钥。
+   *   商户在微信支付平台切换到公钥模式后，平台证书接口已下线，必须走这条路。
+   * - 否则回退到下载平台证书（兼容尚未切换的存量商户）。
+   * 公钥 ID 与配置不一致时拒绝，避免用错公钥放行伪造回调。
+   */
+  private async verificationPublicKey(
+    serial: string,
+    credentials: WechatPayCredentials,
+  ): Promise<string> {
+    const normalized = serial.trim().toUpperCase();
+    const configuredId = credentials.publicKeyId?.trim().toUpperCase() ?? '';
+    if (normalized.startsWith(WECHAT_PAY_PUBLIC_KEY_ID_PREFIX)) {
+      if (!credentials.publicKeyPem || !configuredId) {
+        throw new UnauthorizedException('微信支付公钥尚未配置');
+      }
+      if (normalized !== configuredId) {
+        throw new UnauthorizedException('微信支付公钥 ID 与回调签名不匹配');
+      }
+      return credentials.publicKeyPem;
+    }
+    return this.platformCertificatePem(normalized, credentials);
   }
 
   private async platformCertificatePem(

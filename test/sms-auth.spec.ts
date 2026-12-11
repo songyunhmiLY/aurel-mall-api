@@ -187,26 +187,20 @@ describe('H5 sms login and register', () => {
     expect(db.user.count()).toBe(2);
   });
 
-  it('offers SMS claim (not a dead-end) when a mini phone is already the H5 login key', async () => {
+  it('auto-claims a mini phone already used as the H5 login key onto the new openid', async () => {
     const { db, users, wechat } = await stage();
     const ticket = await newPhoneTicket(users, PHONE_A);
     const owner = await completeProfile(users,ticket, ROOT_INVITE_CODE, NICKNAME, PASSWORD);
 
     wechat.logins.set('code-x', { openid: 'openid-x', unionid: null });
     wechat.phones.set('phone-x', PHONE_A);
+    // 新微信 + 已注册手机号：实时验证已证明持有号码，直接认领到既有账号，不再发自有短信。
     const mini = await users.loginOrRegisterWithPhone('code-x', 'phone-x');
-    // 新微信 + 已注册手机号：走认领（短信验证码证明本人），不再报死胡同错误。
-    expect(mini.status).toBe('need_verify');
-    if (mini.status !== 'need_verify') return;
+    expect(mini.status).toBe('ok');
+    if (mini.status !== 'ok') return;
+    expect(mini.claimed).toBe(true);
+    expect(mini.user.id).toBe(owner.user.id);
     expect(db.user.count()).toBe(2);
-    expect(
-      db.userIdentity.rows.filter((row) => row.identifier === 'openid-x'),
-    ).toHaveLength(0);
-    await expect(users.claimMiniAccount(mini.claimTicket, '000000')).rejects.toThrow(
-      '验证码不正确',
-    );
-    const claimed = await users.claimMiniAccount(mini.claimTicket, '123456');
-    expect(claimed.user.id).toBe(owner.user.id);
     expect(
       db.userIdentity.rows.filter((row) => row.identifier === 'openid-x'),
     ).toHaveLength(1);

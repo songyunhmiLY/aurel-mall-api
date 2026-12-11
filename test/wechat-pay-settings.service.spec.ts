@@ -6,10 +6,14 @@ import {
   WECHAT_PAY_API_CERTIFICATE_KEY,
   WECHAT_PAY_API_V3_KEY_KEY,
   WECHAT_PAY_MCH_ID_KEY,
+  WECHAT_PAY_PUBLIC_KEY_ID_KEY,
+  WECHAT_PAY_PUBLIC_KEY_KEY,
 } from '../src/modules/payments/wechat-pay.constants';
 import { generateMerchantCertificate } from './support/test-merchant-certificate';
+import { X509Certificate } from 'node:crypto';
 
 const API_V3_KEY = '0123456789abcdef0123456789abcdef';
+const PUBLIC_KEY_ID = 'PUB_KEY_ID_0111200779532026120400112137000200';
 
 interface SettingRow {
   settingKey: string;
@@ -118,5 +122,57 @@ describe('wechat pay settings', () => {
     expect(cleared.configured).toBe(false);
     expect(cleared.merchantId).toBeNull();
     expect(await service.readCredentials()).toBeNull();
+  });
+
+  it('stores the wechat pay public key for callback verification without leaking it in the view', async () => {
+    const db = memorySettings();
+    const service = new WechatPaySettingsService(
+      db as unknown as PrismaService,
+      clock as unknown as ClockService,
+    );
+    const publicKeyPem = new X509Certificate(certificate.certificatePem).publicKey
+      .export({ type: 'spki', format: 'pem' })
+      .toString();
+
+    // 无效公钥被拒，不落库。
+    await expect(service.update({ publicKey: 'garbage' }, 3n)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(db.rows.has(WECHAT_PAY_PUBLIC_KEY_KEY)).toBe(false);
+
+    const saved = await service.update(
+      { publicKeyId: PUBLIC_KEY_ID, publicKey: publicKeyPem },
+      3n,
+    );
+    expect(saved.publicKeyConfigured).toBe(true);
+    expect(saved.publicKeyId).toBe(PUBLIC_KEY_ID);
+    // configured 只反映发起支付的三项，公钥不影响它。
+    expect(saved.configured).toBe(false);
+    // view 不回显公钥原文。
+    expect(JSON.stringify(saved)).not.toContain('BEGIN PUBLIC KEY');
+    expect(db.rows.get(WECHAT_PAY_PUBLIC_KEY_ID_KEY)?.settingValue).toBe(PUBLIC_KEY_ID);
+    expect(db.rows.get(WECHAT_PAY_PUBLIC_KEY_KEY)?.settingValue).toContain('BEGIN PUBLIC KEY');
+
+    const credentialsWithoutPay = await service.readCredentials();
+    // 私钥等未配置时 readCredentials 仍返回 null（公钥单独存，不影响支付凭据判定）。
+    expect(credentialsWithoutPay).toBeNull();
+
+    // 补齐发起支付的三项后，凭据要带上公钥供网关验签。
+    await service.update(
+      {
+        merchantId: '1900000109',
+        apiCertificate: certificate.bundle,
+        apiV3Key: API_V3_KEY,
+      },
+      3n,
+    );
+    const credentials = await service.readCredentials();
+    expect(credentials?.publicKeyId).toBe(PUBLIC_KEY_ID);
+    expect(credentials?.publicKeyPem).toContain('BEGIN PUBLIC KEY');
+
+    const cleared = await service.clear();
+    expect(cleared.publicKeyConfigured).toBe(false);
+    expect(cleared.publicKeyId).toBeNull();
+    expect(db.rows.has(WECHAT_PAY_PUBLIC_KEY_KEY)).toBe(false);
   });
 });
