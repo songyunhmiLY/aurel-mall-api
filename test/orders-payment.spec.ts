@@ -94,6 +94,10 @@ describe('orders and forced payment', () => {
     expect(created.freightFen).toBe(0);
     expect(created.payAmountFen).toBe(2000);
     expect(created.pvFen).toBe(0);
+    expect(created.pointsFen).toBe(2000);
+    expect(created.withdrawableFen).toBe(0);
+    expect(created.consumptionFen).toBe(0);
+    expect(created.wechatFen).toBe(0);
     expect(created.shipping.detail).toBe('文三路 1 号');
 
     const paid = await stage.orders.pay(buyer, created.id);
@@ -413,6 +417,10 @@ describe('orders and forced payment', () => {
       items: [{ productId: gift.id, quantity: 1 }],
     });
     expect(order.payAmountFen).toBe(120);
+    expect(order.pointsFen).toBe(0);
+    expect(order.withdrawableFen).toBe(120);
+    expect(order.consumptionFen).toBe(0);
+    expect(order.wechatFen).toBe(0);
     const paid = await stage.orders.pay(buyer, order.id);
     expect(paid.wechat).toBeNull();
     expect(paid.order.withdrawableFen).toBe(120);

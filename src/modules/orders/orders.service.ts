@@ -53,6 +53,7 @@ import {
 } from './order.constants';
 import { COMPENSATION_ACTIVE_STATUSES } from './settlement-compensation.constants';
 import { splitMall, splitStartup } from './payment-split';
+import type { PaymentSplit } from './payment-split';
 
 type Tx = Prisma.TransactionClient;
 
@@ -213,6 +214,9 @@ export class OrdersService {
         pvFen = checkedAdd(pvFen, line.linePvFen);
       }
       const payAmountFen = checkedAdd(goodsTotalFen, freightFen);
+      // 下单时按当前余额预估支付拆分，供订单详情立即展示；真正的冻结仍在点支付时做。
+      await this.wallet.lockAll(tx, userId, now);
+      const split = await this.calculateSplit(tx, { userId, zone, payAmountFen });
       const order = await tx.order.create({
         data: {
           orderNo: createOrderNo(zone, now),
@@ -223,10 +227,10 @@ export class OrdersService {
           freightFen,
           payAmountFen,
           pvFen,
-          pointsFen: 0,
-          withdrawableFen: 0,
-          consumptionFen: 0,
-          wechatFen: 0,
+          pointsFen: split.pointsFen,
+          withdrawableFen: split.withdrawableFen,
+          consumptionFen: split.consumptionFen,
+          wechatFen: split.wechatFen,
           contactName: address.contactName,
           contactPhone: address.contactPhone,
           province: address.province,
@@ -487,13 +491,7 @@ export class OrdersService {
         await this.trees.assertCanSeat(tx, order.userId);
       }
     }
-    const points = await this.wallet.availableFen(tx, order.userId, WALLET_POINTS);
-    const withdrawable = await this.wallet.availableFen(tx, order.userId, WALLET_WITHDRAWABLE);
-    const consumption = await this.wallet.availableFen(tx, order.userId, WALLET_CONSUMPTION);
-    const split =
-      order.zone === PRODUCT_ZONE_STARTUP
-        ? splitStartup(order.payAmountFen, points, withdrawable, this.unitPrice())
-        : splitMall(order.payAmountFen, consumption, withdrawable);
+    const split = await this.calculateSplit(tx, order);
     const portions: Array<[WalletType, number]> = [
       [WALLET_CONSUMPTION, split.consumptionFen],
       [WALLET_POINTS, split.pointsFen],
@@ -514,6 +512,19 @@ export class OrdersService {
         updatedAt: now,
       },
     });
+  }
+
+  /** 按当前可用余额计算四个支付来源；下单预览和支付冻结共用同一套规则。 */
+  private async calculateSplit(
+    tx: Tx,
+    order: Pick<Order, 'userId' | 'zone' | 'payAmountFen'>,
+  ): Promise<PaymentSplit> {
+    const points = await this.wallet.availableFen(tx, order.userId, WALLET_POINTS);
+    const withdrawable = await this.wallet.availableFen(tx, order.userId, WALLET_WITHDRAWABLE);
+    const consumption = await this.wallet.availableFen(tx, order.userId, WALLET_CONSUMPTION);
+    return order.zone === PRODUCT_ZONE_STARTUP
+      ? splitStartup(order.payAmountFen, points, withdrawable, this.unitPrice())
+      : splitMall(order.payAmountFen, consumption, withdrawable);
   }
 
   private async closePending(userId: bigint, orderId: bigint): Promise<void> {
