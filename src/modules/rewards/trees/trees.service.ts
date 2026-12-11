@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, InternalServerError
 import { randomBytes } from 'node:crypto';
 import type { MarketTreeNode, Prisma } from '@prisma/client';
 import { isUniqueConflict, uniqueConflictTargets } from '../../../common/prisma/prisma-errors';
-import { ROOT_INVITE_CODE } from '../../users/identity.constants';
+import { isSystemInviteCode } from '../../users/identity.constants';
 import {
   MARKET_TREE_MAX_PATH_LENGTH,
   MARKET_TREE_SEAT_ATTEMPTS,
@@ -340,7 +340,8 @@ export function isUserSeatConflict(error: unknown): boolean {
 
 async function allocateInviteCode(tx: Tx): Promise<string> {  for (let attempt = 0; attempt < 20; attempt += 1) {
     const inviteCode = randomSixDigitCode();
-    if (inviteCode === ROOT_INVITE_CODE) {
+    // 000000~999999 的 6 位全相同数字是系统保留码，不能分配给普通会员。
+    if (isSystemInviteCode(inviteCode)) {
       continue;
     }
     const taken = await tx.user.findFirst({ where: { inviteCode } });

@@ -188,8 +188,9 @@ export class OrdersService {
       if (!user || user.status !== USER_STATUS_ACTIVE) {
         throw new UnauthorizedException('登录已失效');
       }
-      if (zone === PRODUCT_ZONE_MALL && !user.member) {
+      if (zone === PRODUCT_ZONE_MALL && !user.member && !user.isSysInvite) {
         // 商城开放开关打开时，普通会员也能购买会员商城产品。
+        // 系统邀请用户（直接邀请人邀请码为 6 位全相同数字）无论开关状态都能下单。
         const open = await this.settings.isMallOpenToNonMembers(tx);
         if (!open) {
           throw new ForbiddenException('该产品只有会员才能下单');

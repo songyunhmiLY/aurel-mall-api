@@ -25,6 +25,7 @@ import {
   ROOT_IDENTITY_IDENTIFIER,
   ROOT_INVITE_CODE,
   ROOT_NICKNAME,
+  isSystemInviteCode,
 } from './identity.constants';
 import { SettingsService } from '../settings/settings.service';
 import {
@@ -100,6 +101,8 @@ export interface UserSessionView {
   phone: string | null;
   inviteCode: string | null;
   member: boolean;
+  /** 直接邀请人的邀请码是否为系统码，展示与下单权限按商城开放态处理。 */
+  isSysInvite: boolean;
   status: string;
 }
 
@@ -338,6 +341,12 @@ export class UsersService implements OnModuleInit {
         joinedAt: now,
       },
     });
+    // 固化系统邀请标记：直接邀请人的邀请码是 6 位全相同数字时置 true。
+    // 邀请码入座后不再变动，故此处一次性写入即可，后续判断只读该字段。
+    const sysInvite = isSystemInviteCode(inviter.inviteCode ?? '');
+    if (sysInvite) {
+      await tx.user.update({ where: { id: userId }, data: { isSysInvite: true } });
+    }
     return { inviteCode: code, inviterId: inviter.id };
   }
 
@@ -1067,10 +1076,11 @@ export class UsersService implements OnModuleInit {
   private async issue(user: User): Promise<UserSessionResult> {
     const issued = await this.tokens.issue(user.id);
     await this.recordLastLogin(user.id);
-    const [credential, member, mallOpenToNonMembers] = await Promise.all([
+    const [credential, member, mallOpenToNonMembers, freshUser] = await Promise.all([
       this.prisma.userPasswordCredential.findUnique({ where: { userId: user.id } }),
       this.isMember(user.id),
       this.settings.isMallOpenToNonMembers(),
+      this.prisma.user.findUnique({ where: { id: user.id }, select: { isSysInvite: true } }),
     ]);
     return {
       token: issued.token,
@@ -1083,6 +1093,7 @@ export class UsersService implements OnModuleInit {
         phone: user.phone,
         inviteCode: user.inviteCode,
         member,
+        isSysInvite: freshUser?.isSysInvite === true,
         status: user.status,
       },
       mallOpenToNonMembers,

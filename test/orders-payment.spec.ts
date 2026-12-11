@@ -326,6 +326,10 @@ describe('orders and forced payment', () => {
     const stage = buildStage2();
     const rootId = await boot(stage);
     const buyer = await loginBuyer(stage, 'mall-buyer', rootId);
+    // 根账户 000000 是系统邀请码，被它邀请的用户 isSysInvite=true 会享有商城开放待遇；
+    // 本用例要测普通非会员，故显式清掉该标记，模拟被普通会员邀请的用户。
+    const buyerRow = stage.db.user.rows.find((row) => row.id === buyer);
+    if (buyerRow) buyerRow.isSysInvite = false;
     const addressId = await addressOf(stage, buyer);
     const gift = await mallProduct(stage, '礼盒', 80, 100, 6, 10);
     const cup = await mallProduct(stage, '杯子', 40, 50, 6, 0);
@@ -395,6 +399,10 @@ describe('orders and forced payment', () => {
     const stage = buildStage2();
     const rootId = await boot(stage);
     const buyer = await loginBuyer(stage, 'open-mall-buyer', rootId);
+    // 被根账户（系统邀请码）邀请的用户默认享有商城开放待遇；这里要测开关本身的开/关，
+    // 故清掉 isSysInvite，模拟被普通会员邀请的非会员。
+    const buyerRow = stage.db.user.rows.find((row) => row.id === buyer);
+    if (buyerRow) buyerRow.isSysInvite = false;
     const addressId = await addressOf(stage, buyer);
     const gift = await mallProduct(stage, '开放礼盒', 100, 120, 5, 20);
     await credit(stage, buyer, 'withdrawable', 500);
@@ -432,6 +440,33 @@ describe('orders and forced payment', () => {
     expect(marketNode(stage.db, buyer)).toBeNull();
     // 商城奖励按邀请树发放，买家只需存在于邀请树（注册时已建），与 member 标志无关；
     // 奖励金额链路由 stage4-filing-awards 覆盖，这里不再重复断言。
+  });
+
+  it('lets a system-invited non-member buy mall products even when the open switch is off', async () => {
+    const stage = buildStage2();
+    const rootId = await boot(stage);
+    // 根账户 000000 是系统邀请码；被它邀请的用户建立关系时固化 isSysInvite=true。
+    const buyer = await loginBuyer(stage, 'sys-invited-buyer', rootId);
+    expect(stage.db.user.rows.find((row) => row.id === buyer)?.isSysInvite).toBe(true);
+    // 会话按用户维度下发该标记，供前端按商城开放态展示。
+    const session = await stage.users.loginWithMiniProgram('sys-invited-buyer');
+    expect(session.user.isSysInvite).toBe(true);
+
+    const addressId = await addressOf(stage, buyer);
+    const gift = await mallProduct(stage, '系统邀请礼盒', 100, 120, 5, 20);
+    await credit(stage, buyer, 'withdrawable', 500);
+    // 开关仍是默认关闭，但系统邀请用户无需判断入座即可下商城单。
+    expect((await stage.settings.getMallOpenToNonMembers()).enabled).toBe(false);
+    const order = await stage.orders.create(buyer, {
+      zone: PRODUCT_ZONE_MALL,
+      addressId,
+      items: [{ productId: gift.id, quantity: 1 }],
+    });
+    expect(order.zone).toBe(PRODUCT_ZONE_MALL);
+    expect(stage.db.user.rows.find((row) => row.id === buyer)).toMatchObject({
+      member: false,
+      seated: false,
+    });
   });
 
   it('holds mall balances until WeChat succeeds and restores them on failure', async () => {

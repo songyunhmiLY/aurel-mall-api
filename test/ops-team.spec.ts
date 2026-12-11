@@ -177,7 +177,7 @@ describe('ops team dividend', () => {
 
     const again = await stage.users.loginWithMiniProgram('first');
     expect(Object.keys(again.user).sort()).toEqual(
-      ['avatarUrl', 'id', 'inviteCode', 'member', 'nickname', 'phone', 'status'].sort(),
+      ['avatarUrl', 'id', 'inviteCode', 'isSysInvite', 'member', 'nickname', 'phone', 'status'].sort(),
     );
 
     const replaced = await stage.opsTeamEnrollment.appoint(second, 8n);

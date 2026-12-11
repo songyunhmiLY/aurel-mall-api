@@ -14,6 +14,9 @@ model User {
   member    Boolean
   /// 已经写入市场席位。停用用户仍保持 true。
   seated    Boolean
+  /// 直接邀请人的邀请码是否为系统码（000000~999999 的 6 位相同数字）。
+  /// 建立邀请关系时固化一次；系统邀请用户享有与商城开放开关打开时一致的展示与下单权限。
+  isSysInvite Boolean @default(false) @map("is_sys_invite")
   /// 上次查看系统消息的时间。晚于它的消息算未读，用于小程序红点。
   messagesReadAt DateTime? @map("messages_read_at") @db.DateTime(3)
   /// 最后一次登录的客户端 IP 与时间，仅记录最后一次，由登录签发时写入。

@@ -329,6 +329,10 @@ describe('simulation actions', () => {
     });
     const created = await service.registerBatch({ count: 1 });
     const plainUserId = created.created[0]!.id;
+    // 仿真台围绕根账户（系统邀请码）建树，造出的用户 isSysInvite=true 会享有商城开放待遇；
+    // 这里要验证普通非会员的限制，故清掉标记。
+    const plainUserRow = stage.db.user.rows.find((row) => row.id === BigInt(plainUserId));
+    if (plainUserRow) plainUserRow.isSysInvite = false;
 
     // 未入座的普通用户不能下商城单，逐单返回失败原因而不是整批报错。
     const blocked = await service.purchaseBatch({

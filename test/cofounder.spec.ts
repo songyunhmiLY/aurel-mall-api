@@ -141,6 +141,7 @@ describe('cofounder identity and dividends', () => {
       'avatarUrl',
       'id',
       'inviteCode',
+      'isSysInvite',
       'member',
       'nickname',
       'phone',

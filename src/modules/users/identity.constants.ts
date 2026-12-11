@@ -28,6 +28,20 @@ export const RESERVED_LOGIN_PROVIDERS = [
 export const ROOT_INVITE_CODE = '000000';
 export const LEGACY_ROOT_INVITE_CODE = 'ROOT';
 
+/**
+ * 系统邀请码：6 位全部相同的数字（000000~999999）。
+ * 由这些码邀请进来的用户视为系统邀请用户，享有与「商城开放开关」打开时一致的待遇。
+ * 调用前请自行确保 code 已是 6 位数字；这里用正则保证语义直白、无前导零转换歧义。
+ */
+export function isSystemInviteCode(code: string): boolean {
+  return /^(\d)\1{5}$/.test(code);
+}
+
+/** 系统邀请码全集，供注册分配邀请码时排除使用（这些码只留给系统账户）。 */
+export const SYSTEM_INVITE_CODES: readonly string[] = Array.from({ length: 10 }, (_, i) =>
+  String(i).repeat(6),
+);
+
 export const ROOT_IDENTITY_IDENTIFIER = 'root';
 
 export const ROOT_NICKNAME = '系统根账户';
